@@ -1,0 +1,11 @@
+# Sertifika Let's Encrypt'ten otomatik alınır ve yenilenir. www yönlendirmesini uygulama yapar.
+{$SITE_DOMAIN}, www.{$SITE_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy app:3000 {
+		# İstemcinin gönderdiği değer atılır; hız sınırı gerçek adrese göre çalışır.
+		header_up X-Forwarded-For {remote_host}
+	}
+}

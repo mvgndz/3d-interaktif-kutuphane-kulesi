@@ -1,0 +1,16 @@
+.git
+.next
+node_modules
+src/generated
+storage
+yedek
+coverage
+test-results
+playwright-report
+*.log
+*.zip
+*.tsbuildinfo
+.env*
+docker-compose*.yml
+Dockerfile
+Caddyfile

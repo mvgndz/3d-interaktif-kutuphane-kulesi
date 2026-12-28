@@ -1,0 +1,622 @@
+// MasterStore veritabanı şeması.
+// Para alanları tam sayı kuruş olarak tutulur (1 TL = 100). Kayan nokta kullanılmaz.
+// CHECK kısıtları ve pg_trgm uzantısı ilk migrasyondaki SQL ile eklenir.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Kullanıcılar ─────────────
+
+enum Role {
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model User {
+  id              String    @id @default(cuid(2))
+  email           String    @unique
+  passwordHash    String
+  firstName       String
+  lastName        String
+  phone           String?
+  role            Role      @default(CUSTOMER)
+  isActive        Boolean   @default(true)
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  sessions           Session[]
+  authTokens         AuthToken[]
+  addresses          Address[]
+  cart               Cart?
+  orders             Order[]
+  reviews            Review[]
+  orderEvents        OrderEvent[]
+  refunds            Refund[]
+  inventoryMovements InventoryMovement[]
+  auditLogs          AuditLog[]
+  chatUsages         ChatUsage[]
+
+  @@index([role])
+  @@index([createdAt])
+}
+
+/// Çerezde ham jeton, veritabanında yalnızca SHA-256 özeti tutulur.
+model Session {
+  id         String   @id @default(cuid(2))
+  tokenHash  String   @unique
+  userId     String
+  userAgent  String?
+  expiresAt  DateTime
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthToken {
+  id        String        @id @default(cuid(2))
+  tokenHash String        @unique
+  type      AuthTokenType
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model Address {
+  id         String   @id @default(cuid(2))
+  userId     String
+  title      String
+  fullName   String
+  phone      String
+  city       String
+  district   String
+  line       String
+  postalCode String?
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ───────────── Katalog ─────────────
+
+enum Binding {
+  PAPERBACK
+  HARDCOVER
+}
+
+model Author {
+  id        String   @id @default(cuid(2))
+  name      String
+  slug      String   @unique
+  bio       String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  books BookAuthor[]
+
+  @@index([name])
+}
+
+model Publisher {
+  id          String   @id @default(cuid(2))
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  books Book[]
+}
+
+/// İki seviyeli ağaç: üst kategori ve alt kategori.
+model Category {
+  id          String   @id @default(cuid(2))
+  name        String
+  slug        String   @unique
+  description String?
+  parentId    String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   Category?      @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[]     @relation("CategoryTree")
+  books    BookCategory[]
+
+  @@index([parentId, sortOrder])
+}
+
+model Book {
+  id            String   @id @default(cuid(2))
+  title         String
+  subtitle      String?
+  slug          String   @unique
+  isbn          String?  @unique
+  description   String
+  language      String   @default("Türkçe")
+  translator    String?
+  pageCount     Int?
+  publishedYear Int?
+  binding       Binding  @default(PAPERBACK)
+  /// Güncel satış fiyatı (kuruş).
+  price         Int
+  /// İndirimden önceki liste fiyatı (kuruş). Doluysa price'tan büyük olmalıdır.
+  listPrice     Int?
+  coverImage    String?
+  /// Kapağın baskın rengi; raf sırtlarında ve yer tutucularda kullanılır.
+  coverColor    String   @default("#7a5230")
+  publisherId   String
+  isActive      Boolean  @default(true)
+  isFeatured    Boolean  @default(false)
+  /// Türkçe karakterleri sadeleştirilmiş arama metni (başlık, yazar, yayınevi, kategori, ISBN).
+  searchText    String   @default("")
+  /// Onaylı yorumlardan ve ödenmiş siparişlerden türetilen sıralama sayaçları.
+  ratingAverage Decimal  @default(0) @db.Decimal(3, 2)
+  ratingCount   Int      @default(0)
+  soldCount     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  publisher  Publisher           @relation(fields: [publisherId], references: [id], onDelete: Restrict)
+  authors    BookAuthor[]
+  categories BookCategory[]
+  inventory  Inventory?
+  movements  InventoryMovement[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+  reviews    Review[]
+
+  @@index([isActive, createdAt(sort: Desc)])
+  @@index([isActive, price])
+  @@index([isActive, soldCount(sort: Desc)])
+  @@index([isActive, isFeatured])
+  @@index([publisherId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model BookAuthor {
+  bookId   String
+  authorId String
+  position Int    @default(0)
+
+  book   Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  author Author @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@id([bookId, authorId])
+  @@index([authorId])
+}
+
+model BookCategory {
+  bookId     String
+  categoryId String
+  isPrimary  Boolean @default(false)
+
+  book     Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([bookId, categoryId])
+  @@index([categoryId])
+}
+
+// ───────────── Stok ─────────────
+
+enum InventoryReason {
+  INITIAL
+  RESTOCK
+  CORRECTION
+  ORDER_RESERVED
+  ORDER_RELEASED
+  RETURNED
+}
+
+model Inventory {
+  bookId            String   @id
+  quantity          Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  updatedAt         DateTime @updatedAt
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([quantity])
+}
+
+/// Stok hareket defteri: her değişikliğin nedeni ve sorumlusu.
+model InventoryMovement {
+  id        String          @id @default(cuid(2))
+  bookId    String
+  delta     Int
+  reason    InventoryReason
+  orderId   String?
+  actorId   String?
+  note      String?
+  createdAt DateTime        @default(now())
+
+  book  Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  actor User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([bookId, createdAt(sort: Desc)])
+  @@index([orderId])
+}
+
+// ───────────── Sepet ─────────────
+
+/// Üyenin sepeti userId ile, ziyaretçinin sepeti çerez jetonunun özetiyle bulunur.
+model Cart {
+  id         String   @id @default(cuid(2))
+  userId     String?  @unique
+  tokenHash  String?  @unique
+  discountId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user     User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  discount Discount?  @relation(fields: [discountId], references: [id], onDelete: SetNull)
+  items    CartItem[]
+
+  @@index([updatedAt])
+}
+
+model CartItem {
+  id        String   @id @default(cuid(2))
+  cartId    String
+  bookId    String
+  quantity  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, bookId])
+  @@index([bookId])
+}
+
+// ───────────── İndirim ─────────────
+
+enum DiscountType {
+  PERCENT
+  FIXED
+  FREE_SHIPPING
+}
+
+model Discount {
+  id           String       @id @default(cuid(2))
+  code         String       @unique
+  description  String?
+  type         DiscountType
+  /// PERCENT için 1-100, FIXED için kuruş, FREE_SHIPPING için 0.
+  value        Int          @default(0)
+  minSubtotal  Int          @default(0)
+  maxUses      Int?
+  perUserLimit Int?
+  usedCount    Int          @default(0)
+  startsAt     DateTime?
+  endsAt       DateTime?
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  carts  Cart[]
+  orders Order[]
+}
+
+// ───────────── Sipariş ─────────────
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PREPARING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CARD
+  BANK_TRANSFER
+}
+
+model Order {
+  id              String        @id @default(cuid(2))
+  number          String        @unique
+  userId          String
+  status          OrderStatus   @default(PENDING_PAYMENT)
+  paymentMethod   PaymentMethod
+  subtotal        Int
+  discountTotal   Int           @default(0)
+  shippingFee     Int
+  total           Int
+  discountId      String?
+  couponCode      String?
+  /// Sipariş anındaki iletişim ve teslimat adresi kopyası.
+  contactEmail    String
+  shipFullName    String
+  shipPhone       String
+  shipCity        String
+  shipDistrict    String
+  shipLine        String
+  shipPostalCode  String?
+  customerNote    String?
+  /// Aynı ödeme formunun iki kez gönderilmesini engeller.
+  idempotencyKey  String        @unique
+  /// Ön bilgilendirme ve mesafeli satış sözleşmesi onayı.
+  termsAcceptedAt DateTime
+  /// Ödeme bu ana kadar gelmezse sipariş iptal edilir ve stok geri açılır.
+  expiresAt       DateTime
+  /// Elle inceleme gerektiren durum (ör. iptal sonrası gelen ödeme).
+  attentionNote   String?
+  paidAt          DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  discount           Discount?           @relation(fields: [discountId], references: [id], onDelete: SetNull)
+  items              OrderItem[]
+  events             OrderEvent[]
+  payments           Payment[]
+  shipment           Shipment?
+  inventoryMovements InventoryMovement[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@index([paidAt])
+  @@index([discountId])
+}
+
+/// Kitap bilgisi ve fiyatı sipariş anında kopyalanır; katalog değişse de sipariş değişmez.
+model OrderItem {
+  id         String  @id @default(cuid(2))
+  orderId    String
+  bookId     String?
+  title      String
+  authorName String
+  isbn       String?
+  coverImage String?
+  unitPrice  Int
+  quantity   Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  book  Book? @relation(fields: [bookId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([bookId])
+}
+
+model OrderEvent {
+  id         String       @id @default(cuid(2))
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  note       String?
+  actorId    String?
+  createdAt  DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+}
+
+// ───────────── Ödeme ─────────────
+
+enum PaymentProvider {
+  IYZICO
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+/// Her ödeme denemesi ayrı satırdır. Kart bilgisi hiçbir zaman tutulmaz.
+model Payment {
+  id                String          @id @default(cuid(2))
+  orderId           String
+  provider          PaymentProvider
+  status            PaymentStatus   @default(INITIATED)
+  amount            Int
+  currency          String          @default("TRY")
+  /// Sağlayıcının ödeme formu jetonu.
+  providerToken     String?         @unique
+  providerPaymentId String?         @unique
+  paymentPageUrl    String?
+  tokenExpiresAt    DateTime?
+  cardAssociation   String?
+  cardLastFour      String?
+  errorCode         String?
+  errorMessage      String?
+  confirmedAt       DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds Refund[]
+
+  @@index([orderId, createdAt])
+  @@index([status])
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model Refund {
+  id           String       @id @default(cuid(2))
+  paymentId    String
+  amount       Int
+  reason       String
+  status       RefundStatus @default(PENDING)
+  errorMessage String?
+  actorId      String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+}
+
+// ───────────── Kargo ─────────────
+
+enum ShipmentStatus {
+  PREPARING
+  SHIPPED
+  IN_TRANSIT
+  DELIVERED
+  RETURNED
+}
+
+model Shipment {
+  id             String         @id @default(cuid(2))
+  orderId        String         @unique
+  status         ShipmentStatus @default(PREPARING)
+  carrier        String?
+  trackingNumber String?
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+// ───────────── Yorumlar ve bülten ─────────────
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Review {
+  id                 String       @id @default(cuid(2))
+  bookId             String
+  userId             String
+  rating             Int
+  body               String
+  status             ReviewStatus @default(PENDING)
+  isVerifiedPurchase Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([bookId, userId])
+  @@index([bookId, status, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+}
+
+model NewsletterSubscriber {
+  id             String    @id @default(cuid(2))
+  email          String    @unique
+  tokenHash      String    @unique
+  confirmedAt    DateTime?
+  unsubscribedAt DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+// ───────────── Danışman ─────────────
+
+enum ChatOutcome {
+  MODEL
+  CACHE
+  FAQ
+  NO_MATCH
+  LIMITED
+  ERROR
+}
+
+/// Mesaj metni tutulmaz; yalnızca kullanım ve token sayıları.
+model ChatUsage {
+  id           String      @id @default(cuid(2))
+  userId       String?
+  outcome      ChatOutcome
+  model        String?
+  inputTokens  Int         @default(0)
+  outputTokens Int         @default(0)
+  cachedTokens Int         @default(0)
+  bookCount    Int         @default(0)
+  latencyMs    Int         @default(0)
+  errorCode    String?
+  createdAt    DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([outcome, createdAt])
+}
+
+// ───────────── Altyapı ─────────────
+
+/// Sabit pencereli hız sınırı sayaçları; birden fazla sunucuda ortak çalışır.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
+/// Kısa süreli ortak önbellek (danışman yanıtları).
+model CacheEntry {
+  key       String   @id
+  value     Json
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid(2))
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([entity, entityId])
+}

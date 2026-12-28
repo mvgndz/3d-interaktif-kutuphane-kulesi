@@ -1,0 +1,183 @@
+/*
+ * KATMANLAR (z-index). Kule tek bir yığın bağlamıdır; içindeki sayılar dışarıya sızmaz.
+ *
+ *   Sayfa genelinde            Kulenin içinde (.kule)
+ *   40  site başlığı            0  sahne (tuval)
+ *   50  danışman düğmesi        1  okunurluk gölgesi
+ *   55  KULE                    2  kat etiketi
+ *   58  danışman paneli         3  arayüz: üst simgeler, alt şerit
+ *   60  bildirimler             4  yan panel: kat kitapları, kat rehberi
+ *   70  "İçeriğe geç"           5  geçiş örtüsü
+ *
+ * Danışman paneli sağ altta açılır (640 pikselden geniş ekranda 25rem). Kule o sırada [data-danisman] alır:
+ * geniş ekranda sağa yaslı her şey panelin soluna kayar, dar ekranda yan panel kapanır. Böylece hiçbir panel
+ * ötekinin üstüne binmez.
+ */
+
+/* Kule görünümünün kendi paleti ve yazı tipleri. Değişkenler yalnızca .kule içinde değişir; ortak bileşenler (fiyat, kapak) buraya kendiliğinden uyar. */
+.kule {
+  --font-serif: "Cormorant Garamond Variable", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #f2ece0;
+  --color-muted: #b3b6bf;
+  --color-wine: #efb08f;
+  --color-brand: #d6b678;
+  --kule-altin: #d6b678;
+  --kule-krem: #f2ece0;
+  --kule-cam: rgb(11 16 26 / 0.58);
+  --kule-cizgi: rgb(255 255 255 / 0.13);
+  --kule-kenar: clamp(1rem, 2.4vw, 2.25rem);
+  --kule-sag: var(--kule-kenar);
+  color: var(--kule-krem);
+  font-family: var(--font-sans);
+  background: linear-gradient(180deg, #090f1d 0%, #141f33 58%, #1d273a 100%);
+}
+
+@media (width >= 64rem) {
+  .kule[data-danisman="true"] { --kule-sag: 28rem; }
+}
+
+.kule :focus-visible { outline: 2px solid var(--kule-altin); outline-offset: 3px; border-radius: inherit; }
+.kule ::selection { background: #d6b678; color: #121721; }
+
+/* Kule açıkken sayfa kaymaz; betik yoksa klasik vitrin olduğu gibi görünür. */
+@media (scripting: enabled) {
+  html:has(.kule) { overflow: hidden; background: #090f1d; }
+}
+@media (scripting: none) {
+  .kule { display: none; }
+}
+@media print {
+  .kule { display: none; }
+}
+
+.kule-cam {
+  background: var(--kule-cam);
+  border: 1px solid var(--kule-cizgi);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.kule-sahne { z-index: 0; opacity: 0; transition: opacity 1.6s ease-out; }
+.kule-sahne[data-hazir="true"] { opacity: 1; }
+
+/* Yazının arkasını koyultur; sahnenin geri kalanına dokunmaz. */
+.kule-golge {
+  z-index: 1;
+  transition: opacity 700ms;
+  background:
+    radial-gradient(60rem 34rem at 0% 100%, rgb(6 10 19 / 0.78), transparent 68%),
+    linear-gradient(180deg, rgb(6 10 19 / 0.5), transparent 9rem);
+}
+
+.kule-simge {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  color: var(--kule-krem);
+  transition: background-color 160ms, color 160ms;
+}
+.kule-simge:hover, .kule-simge[aria-expanded="true"] { background: rgb(255 255 255 / 0.1); }
+.kule-simge[aria-pressed="true"] { color: var(--kule-altin); }
+
+/* Simge adı: fareyle üzerine gelince ve klavye odağında. */
+.kule-ipucu {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  right: 50%;
+  translate: 50% -0.25rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.5rem;
+  background: rgb(11 16 26 / 0.92);
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms, translate 140ms;
+}
+.kule-simge:last-child .kule-ipucu { right: 0; translate: 0 -0.25rem; }
+.kule-simge:focus-visible .kule-ipucu { opacity: 1; translate: 50% 0; }
+.kule-simge:last-child:focus-visible .kule-ipucu { translate: 0 0; }
+@media (hover: hover) {
+  .kule-simge:hover .kule-ipucu { opacity: 1; translate: 50% 0; }
+  .kule-simge:last-child:hover .kule-ipucu { translate: 0 0; }
+}
+
+.kule-eylem {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.25rem;
+  padding: 0 1.9rem;
+  border-radius: 999px;
+  background: var(--kule-krem);
+  color: #121721;
+  font-weight: 650;
+  transition: background-color 160ms, transform 160ms;
+}
+.kule-eylem:hover { background: #fff; }
+.kule-eylem:active { transform: scale(0.98); }
+
+/* Kat düğmeleri: asansör paneli gibi, en üst kat en üstte. */
+.kule-kat {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0 1.1rem 0 0.95rem;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 180ms, border-color 180ms, color 180ms;
+}
+.kule-kat:is(:hover, :focus-visible, [data-etkin="true"]) { background: rgb(30 32 38 / 0.82); border-color: rgb(214 182 120 / 0.62); }
+
+.kule-etiket { position: absolute; top: 0; left: 0; opacity: 0; transition: opacity 180ms; pointer-events: none; will-change: transform; }
+.kule-etiket[data-acik="true"] { opacity: 1; }
+.kule-etiket::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #ffe2b4;
+  box-shadow: 0 0 0 4px rgb(255 211 150 / 0.24), 0 0 22px 5px rgb(255 201 130 / 0.5);
+}
+.kule-etiket > span { position: absolute; top: -1.2rem; left: calc(var(--uzunluk, 4rem) + 9px); display: block; padding: 0.5rem 1rem; border-radius: 999px; font-size: 0.9rem; font-weight: 500; white-space: nowrap; }
+.kule-etiket > i { position: absolute; top: 0; left: 9px; width: var(--uzunluk, 4rem); height: 1px; background: linear-gradient(90deg, #ffe2b4, rgb(255 255 255 / 0.28)); }
+.kule-etiket[data-side="left"] > span { left: auto; right: calc(var(--uzunluk, 4rem) + 9px); }
+.kule-etiket[data-side="left"] > i { left: auto; right: 9px; rotate: 180deg; }
+
+.kule-arayuz { z-index: 3; padding: var(--kule-kenar) var(--kule-sag) var(--kule-kenar) var(--kule-kenar); transition: padding 320ms; }
+
+/* Sağ yan panel; dar ekranda alttan açılır. */
+.kule-yan { position: absolute; z-index: 4; }
+@media (width < 48rem) {
+  .kule-yan { inset: auto 0 0; border-radius: 1.5rem 1.5rem 0 0; }
+}
+@media (width >= 48rem) {
+  .kule-yan { top: 6rem; right: var(--kule-sag); bottom: var(--kule-kenar); width: 25rem; border-radius: 1.5rem; transition: right 320ms; }
+  /* İçerideyken alt şeritteki düğmeler görünür kalır. */
+  .kule[data-iceride="true"] .kule-yan { bottom: calc(var(--kule-kenar) + 4.25rem); }
+}
+
+.kule-ortu { z-index: 5; background: #090f1d; opacity: 0; pointer-events: none; }
+/* Işıklı zeminin üstündeki yalın yazı. */
+.kule-yazi { text-shadow: 0 1px 2px rgb(6 10 19 / 0.8), 0 0 18px rgb(6 10 19 / 0.7); }
+
+.kule-panel { background: rgb(11 16 26 / 0.74); animation: kule-panel 520ms cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+@keyframes kule-panel { from { opacity: 0; transform: translate3d(1.5rem, 0, 0); } }
+.kule-belir { animation: kule-belir 620ms cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+@keyframes kule-belir { from { opacity: 0; transform: translate3d(0, 0.75rem, 0); } }
+@media (width < 48rem) {
+  @keyframes kule-panel { from { opacity: 0; transform: translate3d(0, 2rem, 0); } }
+}
+
+.kule-kaydir { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.22) transparent; }

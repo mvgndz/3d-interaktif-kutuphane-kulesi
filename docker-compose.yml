@@ -1,0 +1,80 @@
+# Tek sunuculu yayın: PostgreSQL 16, uygulama, zamanlanmış görev ve otomatik HTTPS.
+# Ayarlar .env dosyasından okunur. Ayrıntı: docs/yayin.md
+name: masterstore
+
+x-app-env: &app-env
+  env_file: .env
+  environment: &app-environment
+    UPLOAD_DIR: /data/uploads
+    DATABASE_URL: postgresql://masterstore:${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlayın}@db:5432/masterstore
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: masterstore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: masterstore
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U masterstore -d masterstore"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Uygulama açılmadan önce bekleyen göçleri uygular ve kapanır.
+  migrate:
+    <<: *app-env
+    build: { context: ., target: tools }
+    image: masterstore-tools
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - uploads:/data/uploads
+    restart: "no"
+
+  app:
+    <<: *app-env
+    build: { context: ., target: runner }
+    image: masterstore-app
+    restart: unless-stopped
+    environment:
+      <<: *app-environment
+      TRUSTED_PROXY_COUNT: "1"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Süresi dolan siparişler, bekleyen ödemeler ve eski kayıtlar için 5 dakikada bir.
+  cron:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?.env dosyasında CRON_SECRET tanımlayın}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - 'while true; do sleep 300; curl -fsS -m 280 -X POST -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron/maintenance || echo "bakim gorevi basarisiz"; echo; done'
+    depends_on:
+      app: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-masterstore.cc}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app: { condition: service_healthy }
+
+volumes:
+  db-data:
+  uploads:
+  caddy-data:
+  caddy-config:

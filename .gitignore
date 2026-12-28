@@ -1,0 +1,24 @@
+node_modules/
+.next/
+out/
+coverage/
+test-results/
+playwright-report/
+
+# Üretilen Prisma istemcisi (npm install sırasında oluşur)
+src/generated/
+
+# Yüklenen kapaklar ve yedekler
+storage/
+yedek/
+
+# Gizli bilgiler
+.env*
+!.env.example
+*.pem
+
+*.log
+*.zip
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store

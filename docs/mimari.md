@@ -1,0 +1,92 @@
+# Mimari
+
+```
+src/
+  app/          Sayfalar ve API uçları: (store) mağaza, yonetim panel, api
+  components/   Arayüz; veritabanına erişmez
+  content/      Yardım ve sözleşme metinleri
+  modules/      İş kuralları (auth, cart, catalog, orders, payments, chatbot, admin ...)
+  lib/          Ortak yardımcılar (env, db, hata, günlük, para, hız sınırı ...)
+  tower/        Ana sayfanın 3D kule görünümü
+  proxy.ts      Güvenlik başlıkları ve www yönlendirmesi
+prisma/         Şema, göçler, örnek katalog
+scripts/        Yönetici oluşturma, CSV, yedekleme
+tests/          unit, integration, e2e, support (sahte servisler)
+```
+
+Akış: form → sunucu eylemi (`actions.ts`: yetki, Zod doğrulaması, hız sınırı) → servis (`service.ts`: iş kuralı, işlem) → Prisma. Beklenen hatalar `AppError` ile taşınır ve okura Türkçe iletiyle döner; beklenmeyenler günlüğe yazılır, okur ayrıntı görmez.
+
+## Veritabanı
+
+| Alan | Tablolar |
+| --- | --- |
+| Üyelik | `User` (rol: CUSTOMER, STAFF, ADMIN), `Session`, `AuthToken`, `Address` |
+| Katalog | `Book`, `Author`, `Publisher`, `Category`, `BookAuthor`, `BookCategory` |
+| Stok | `Inventory`, `InventoryMovement` (her değişikliğin defteri) |
+| Sepet ve indirim | `Cart`, `CartItem`, `Discount` |
+| Sipariş | `Order`, `OrderItem` (fiyat ve ad sipariş anında dondurulur), `OrderEvent`, `Shipment` |
+| Ödeme | `Payment`, `Refund` |
+| İçerik ve yönetim | `Review`, `NewsletterSubscriber`, `ChatUsage`, `AuditLog` |
+| Altyapı | `RateLimit`, `CacheEntry` |
+
+Şema yalnızca göçlerle değişir. Tutarlar kuruş cinsinden tam sayıdır. Arama, Türkçe karakterleri sadeleştirilmiş `searchText` sütununda `pg_trgm` diziniyle yapılır.
+
+## Kararlar
+
+- **Stok**, sipariş oluşturulurken tek koşullu SQL ile düşer; son kitabı iki kişi alamaz. Kart siparişi 45 dakika, havale 3 gün ayrılır, süre dolunca zamanlanmış görev stoğu geri verir.
+- **Ödeme sonucu** için tek kaynak `syncIyzicoPayment` işlevidir; tarayıcı dönüşü, bildirim ve görev aynı işlevi çağırır, sonuç bir kez işlenir. Uyuşmazlıkta sipariş ilerlemez, panelde uyarı çıkar.
+- **İptalden sonra gelen ödeme** stok varsa siparişi canlandırır, yoksa yöneticiye iade uyarısı bırakır.
+- **İade** önce kaydedilir, sonra iyzico'ya gönderilir. Yanıt gelmezse tutar kilitlenir ve yöneticiden iyzico panelini kontrol edip sonucu işaretlemesi istenir; çift iade önlenir.
+- **Personel** (STAFF) katalog, stok, sipariş ve yorumları yönetir. Para, indirim, rapor ve kullanıcı işlemleri yalnızca yöneticinindir. Yetki her sayfada ve her eylemde sunucuda denetlenir, eylemler `AuditLog` tablosuna yazılır.
+- **Sayfalar istekte çizilir**: nonce tabanlı içerik güvenliği politikası (CSP) önceden üretilmiş HTML ile çalışmaz. Katalog sorguları 5 dakika önbelleklenir ve panelde değişiklik olunca hemen yenilenir.
+
+## 3D kule
+
+Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule onun üstüne açılır ve altındaki sayfayı `inert` yapar. Arama motorları, betiksiz tarayıcılar ve 3D çizemeyen cihazlar aynı içeriği görür. Tercih `ms_vitrin` çerezinde durur; `src/tower/tower-gate.tsx` geçişi yönetir. Klasik görünümde 3D kodu indirilmez.
+
+| Klasör | İş |
+| --- | --- |
+| `adapters/` | Kategori → kat dağılımı, kat verisi, görünüm tercihi |
+| `scene/` | Kule, şehir, gölgelendiriciler, kalite kademeleri |
+| `scene/interior/` | Kat içleri: plan, malzeme, ışık, mobilya |
+| `scene/textures/` | Prosedürel PBR dokuları ve yazı atlası |
+| `scene/journey.ts` | Dışarıda, yolda, içeride: kameranın durum makinesi |
+| `controls/` | Yörünge ve iç mekân kamerası, uçuş eğrileri, dokunma/fare girdisi |
+| `audio/` | Sentezlenen ortam sesi; bütün ayarlar `audio/config.ts` içindedir |
+| `ui/` | Kuleye ait arayüz; katman (z-index) tablosu `tower.css` başındadır |
+
+- **Katlar** kategori ağacından kurulur: altta lobi, üstünde en fazla beş kategori katı. Fazla kategori komşusuyla birleşir, az kategori alt kategorilerine ayrılır. Kat verisi katalog önbelleğindedir; `expireCatalog()` kuleyi de yeniler.
+- **Model veya doku dosyası yoktur.** Geometri ve dokular açılışta üretilir, şehir tohumlu olduğundan her açılışta aynıdır.
+- **Çizim yükü** birleştirilmiş geometriyle sabit tutulur: aynı malzemeyi paylaşan parçalar `MeshBuilder` ile tek nesne olur. Yeni parça eklerken yeni `Mesh` açmayın.
+- **Adres.** İçerideyken adres `/?kat=N` olur. Kattan kata geçiş aynı geçmiş kaydını değiştirir; tek geri adım kuleye döndürür. Kanonik adres `/` kalır.
+- **Kat içi iki biçimde durur.** Dışarıdan görünen kaba hâl bütün katlar için tek geometridir. Ayrıntılı kat (`scene/interior/`) yalnızca üzerine gelinince veya girilince kurulur, en çok iki tanesi bellekte kalır.
+- **Hazırlık karelere yayılır.** Kurulum üreteç işlevleridir (`Task`); `TaskQueue` kare başına birkaç milisaniye çalıştırır. Yeni ve uzun bir adım eklerken araya `yield` koyun. 8 ms'yi aşan dilimler tarayıcının başarım panelinde `kule:` adıyla görünür. Kat hazır değilse uçuş camın önünde bekler.
+- **İç mekâna three.js ışığı eklemeyin.** Işık sayısı değişince bütün gölgelendiriciler yeniden derlenir. Lambalar `interior/lighting.ts` içindeki dizidedir.
+- **`three` sürümü sabittir.** 0.183 ve sonrası `@react-three/fiber` 9 ile konsola uyarı yazar, `postprocessing` ise 0.188'i desteklemez.
+
+### Kat planı ve sonraki aşamaların kancaları
+
+`scene/interior/plan.ts` içindeki `createFloorPlan(profile, level)` bir katın tek doğruluk kaynağıdır; GPU gerektirmez ve birim testlidir. Mobilya, temas gölgesi ve aşağıdaki veriler aynı plandan çıkar, birbirinden ayrışamaz.
+
+| Aşama | Veri | Kullanım |
+| --- | --- | --- |
+| Faz 3, yürüme | `surfaces`, `surfaceAt()` | Adım sesi için `wood`, `carpet`, `stone` |
+| Faz 3, çarpışma | `colliders`, `frame.inner`, `frame.outer()`, `clearance()` | Mobilya, raf ve cam sınırları |
+| Faz 3, minimap | `zones`, `zoneAt()`, `waypoints` | Bölge adları ve bakış noktaları |
+| Faz 4, kitaplar | `anchors`; katın `slots` ve `books` alanları | Kaide, niş ve göz hizası raflardaki kitap yerleri; gerçek kapak gelince `slots` içindeki süs kitapları gizlenir |
+| Faz 5, perde | `FloorInterior.curtains[].gather` | 0 kapalı, 1 toplanmış; iki yan ayrı ağdır |
+| Faz 5, şömine | `FloorInterior.fire.power` | 0 kor, 1 olağan, 1.6 harlı |
+| Faz 5, lambalar | `lighting.uniforms.uSwitch` | Grup numaraları `interior/kit.ts` içindeki `SWITCH` |
+
+Raflardaki süs kitapları bilerek başlıksızdır: katalogda olmayan bir kitap adı hiçbir yerde görünmez.
+
+## Güvenlik özeti
+
+Parolalar scrypt ile özetlenir. Oturum jetonunun yalnızca özeti saklanır, çerez `HttpOnly`, `SameSite=Lax`, canlıda `Secure` ve `__Host-` öneklidir. Bütün SQL parametrelidir. Yüklenen kapaklar yeniden kodlanır; dosyadaki gizli içerik ve EXIF atılır. Giriş, kayıt, parola, kupon, ödeme ve danışman uçlarında hız sınırı vardır. CSP, HSTS, `X-Frame-Options`, `nosniff` ve izin politikası başlıkları gönderilir.
+
+## Gelecekte değişiklik yaparken
+
+- Yeni ayar: `src/lib/env.ts` ve `.env.example`.
+- Yeni yönetim eylemi: `runAdminAction(ad, yetki, işlev)`; doğrudan servis çağırmayın.
+- Katalogu etkileyen eylemin sonunda `expireCatalog()` çağırın.
+- `package.json` içindeki `overrides`, Prisma komut satırının dolaylı bağımlılıklarındaki güvenlik düzeltmeleri içindir; Prisma güncellenince gerekip gerekmediğine bakın.
