@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { resolveAppUrl } from "@/lib/app-url";
 
 function contentSecurityPolicy(nonce: string, isDev: boolean, isHttps: boolean) {
   return [
@@ -20,14 +21,14 @@ function contentSecurityPolicy(nonce: string, isDev: boolean, isHttps: boolean) 
 }
 
 export function proxy(request: NextRequest) {
-  const appUrl = process.env.APP_URL ? new URL(process.env.APP_URL) : null;
+  const appUrl = new URL(resolveAppUrl());
   const host = request.headers.get("host");
-  if (appUrl && host === `www.${appUrl.host}`) {
+  if (host === `www.${appUrl.host}`) {
     return NextResponse.redirect(new URL(`${request.nextUrl.pathname}${request.nextUrl.search}`, appUrl), 308);
   }
 
   const nonce = btoa(crypto.randomUUID());
-  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === "development", appUrl?.protocol === "https:");
+  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === "development", appUrl.protocol === "https:");
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("content-security-policy", csp);

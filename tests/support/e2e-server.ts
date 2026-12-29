@@ -13,7 +13,7 @@ async function main() {
   const [iyzico, gemini] = await Promise.all([startFakeIyzico(4611), startFakeGemini(4612)]);
   const DATABASE_URL = testDatabaseUrl("_e2e");
   const env: NodeJS.ProcessEnv = {
-    ...process.env, DATABASE_URL, NODE_ENV: "production", APP_URL: "http://localhost:3100", LOG_LEVEL: "warn", SEED_SAMPLE_CATALOG: "true",
+    ...process.env, DATABASE_URL, DATABASE_URL_UNPOOLED: "", BLOB_READ_WRITE_TOKEN: "", BLOB_STORE_ID: "", NODE_ENV: "production", APP_URL: "http://localhost:3100", LOG_LEVEL: "warn", SEED_SAMPLE_CATALOG: "true",
     IYZICO_API_KEY: FAKE_KEYS.apiKey, IYZICO_SECRET_KEY: FAKE_KEYS.secretKey, IYZICO_BASE_URL: iyzico.url,
     GEMINI_API_KEY: "e2e-anahtari", GEMINI_BASE_URL: gemini.url,
     BANK_NAME: "Test Bankası", BANK_ACCOUNT_HOLDER: "Test Kitapçılık", BANK_IBAN: "TR330006100519786457841326",

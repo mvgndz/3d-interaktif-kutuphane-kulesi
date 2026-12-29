@@ -1,16 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import sharp from "sharp";
-import { getEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import type { CoverData } from "@/modules/catalog/service";
+import { coverStore } from "./cover-store";
+import { MAX_COVER_BYTES, MAX_COVER_LABEL } from "./limits";
 
-const MAX_BYTES = 5 * 1024 * 1024;
 const FILE_NAME = /^[0-9a-f-]{36}\.webp$/;
-
-const uploadRoot = () => path.resolve(/* turbopackIgnore: true */ process.cwd(), getEnv().UPLOAD_DIR, "covers");
 
 /** Beyaz yazıyla okunur kalması için baskın rengi koyulaştırır. */
 function toSpineColor({ r, g, b }: { r: number; g: number; b: number }): string {
@@ -25,7 +21,7 @@ function toSpineColor({ r, g, b }: { r: number; g: number; b: number }): string 
  */
 export async function storeCover(file: File): Promise<CoverData> {
   const fail = (message: string, cause?: unknown) => new AppError("VALIDATION", message, { field: "cover", cause });
-  if (file.size > MAX_BYTES) throw fail("Kapak en fazla 5 MB olabilir.");
+  if (file.size > MAX_COVER_BYTES) throw fail(`Kapak en fazla ${MAX_COVER_LABEL} olabilir.`);
   const input = Buffer.from(await file.arrayBuffer());
   let output: Buffer;
   let coverColor: string;
@@ -43,16 +39,12 @@ export async function storeCover(file: File): Promise<CoverData> {
     throw fail("Kapak okunamadı. Dosya bozuk olabilir.", error);
   }
   const name = `${randomUUID()}.webp`;
-  await mkdir(uploadRoot(), { recursive: true });
-  await writeFile(path.join(uploadRoot(), name), output, { flag: "wx" });
+  await coverStore().write(name, output);
   return { coverImage: `/media/covers/${name}`, coverColor };
 }
 
 /** Ad deseni sabit olduğundan dizin dışına çıkılamaz. */
 export async function readCover(name: string): Promise<Buffer | null> {
   if (!FILE_NAME.test(name)) return null;
-  return readFile(path.join(uploadRoot(), name)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
+  return coverStore().read(name);
 }

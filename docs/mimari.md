@@ -80,6 +80,22 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 
 Raflardaki süs kitapları bilerek başlıksızdır: katalogda olmayan bir kitap adı hiçbir yerde görünmez.
 
+## Barındırma
+
+Aynı kod hem kendi sunucunuzda (Docker) hem Vercel'de çalışır. Farklar tek yerde toplanır:
+
+| Konu | Kendi sunucunuz | Vercel | Kod |
+| --- | --- | --- | --- |
+| Site adresi | `APP_URL` | `APP_URL`, yoksa projenin adresi | `src/lib/app-url.ts` |
+| Kapaklar | `UPLOAD_DIR` klasörü | Vercel Blob | `src/modules/media/cover-store.ts` |
+| Bağlantı | Doğrudan | Havuzlu; göçler `DATABASE_URL_UNPOOLED` ile | `src/lib/db.ts`, `prisma.config.ts` |
+| Zamanlanmış görev | Compose, `POST` | `vercel.json`, `GET` | `src/app/api/cron/maintenance` |
+| Göçler | `migrate` hizmeti | Derlemenin sonunda | `scripts/vercel-build.ts` |
+
+- Kapaklar her iki durumda da `/media/covers` adresinden sunulur; içerik güvenliği politikası ve 3D kulenin doku yüklemesi değişmez.
+- Havuz işlem kipinde çalışır: işlem dışında oturum durumu (`SET`, danışma kilidi, geçici tablo) kullanmayın. Saat dilimi bu yüzden veritabanının varsayılanıdır (`utc_timezone` göçü).
+- Sunucusuz işlev yanıttan sonra durabilir. Beklenmeyen iş bırakmayın; gerekirse Next.js `after()` kullanın.
+
 ## Güvenlik özeti
 
 Parolalar scrypt ile özetlenir. Oturum jetonunun yalnızca özeti saklanır, çerez `HttpOnly`, `SameSite=Lax`, canlıda `Secure` ve `__Host-` öneklidir. Bütün SQL parametrelidir. Yüklenen kapaklar yeniden kodlanır; dosyadaki gizli içerik ve EXIF atılır. Giriş, kayıt, parola, kupon, ödeme ve danışman uçlarında hız sınırı vardır. CSP, HSTS, `X-Frame-Options`, `nosniff` ve izin politikası başlıkları gönderilir.

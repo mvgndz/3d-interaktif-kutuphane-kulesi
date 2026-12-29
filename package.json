@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:vercel": "tsx scripts/vercel-build.ts",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
@@ -32,6 +33,8 @@
     "@prisma/client": "^7.10.1",
     "@react-three/fiber": "9.8.2",
     "@react-three/postprocessing": "3.2.2",
+    "@vercel/blob": "3.0.1",
+    "@vercel/functions": "4.0.8",
     "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "nodemailer": "^11.1.0",

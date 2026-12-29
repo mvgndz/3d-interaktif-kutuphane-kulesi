@@ -2,7 +2,7 @@
 
 ## Panelden
 
-**Kitaplar → Kitap ekle.** Yazar, kategori ve yayınevi önce kendi sayfalarında oluşturulur. Kapak JPEG, PNG veya WebP, en az 300×450 piksel, en fazla 5 MB ve yaklaşık 2:3 oranında olmalıdır. Kapaksız kitap için rengi seçilebilen yazılı kapak çizilir.
+**Kitaplar → Kitap ekle.** Yazar, kategori ve yayınevi önce kendi sayfalarında oluşturulur. Kapak JPEG, PNG veya WebP, en az 300×450 piksel, en fazla 4 MB ve yaklaşık 2:3 oranında olmalıdır. Kapaksız kitap için rengi seçilebilen yazılı kapak çizilir.
 
 Siparişi olan kitap silinmez, satıştan kaldırılır; geçmiş siparişler bozulmaz. Stok yalnızca **Stok** işlemiyle değişir ve her hareket kaydedilir.
 

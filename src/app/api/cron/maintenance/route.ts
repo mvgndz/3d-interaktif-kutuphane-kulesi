@@ -7,7 +7,7 @@ import { runMaintenance } from "@/modules/maintenance/service";
 
 export const maxDuration = 300;
 
-/** Dakikalar arayla çağrılır: Authorization: Bearer <CRON_SECRET> */
+/** Dakikalar arayla çağrılır: Authorization: Bearer <CRON_SECRET>. Docker POST, Vercel zamanlayıcısı GET kullanır. */
 export function POST(request: Request) {
   return handleApi("maintenance", async () => {
     const secret = getEnv().CRON_SECRET;
@@ -20,3 +20,5 @@ export function POST(request: Request) {
     return Response.json(summary, { headers: { "Cache-Control": "no-store" } });
   });
 }
+
+export const GET = POST;

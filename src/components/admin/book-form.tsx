@@ -1,10 +1,12 @@
 "use client";
 
+import type { ChangeEvent } from "react";
 import { ActionForm, FormMessage } from "@/components/ui/action-form";
 import { CheckboxField, SelectField, TextArea, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { toPriceInput } from "@/lib/money";
 import { deleteBookAction, saveBookAction } from "@/modules/admin/catalog-actions";
+import { MAX_COVER_BYTES, MAX_COVER_LABEL } from "@/modules/media/limits";
 import { PickList } from "./pick-list";
 
 type Option = { id: string; name: string };
@@ -14,6 +16,13 @@ export type BookFormValues = {
   publisherId: string; authorIds: string[]; categoryIds: string[]; isActive: boolean; isFeatured: boolean; coverImage: string | null;
 };
 type Props = { book?: BookFormValues; options: { authors: Option[]; publishers: Option[]; categories: Option[] } };
+
+/** Büyük dosya sunucuya hiç gitmez; bazı barındırıcılar isteği açıklama yapmadan keser. */
+const rejectLargeCover = ({ currentTarget }: ChangeEvent<HTMLInputElement>) => {
+  const isLarge = (currentTarget.files?.[0]?.size ?? 0) > MAX_COVER_BYTES;
+  currentTarget.setCustomValidity(isLarge ? `Kapak en fazla ${MAX_COVER_LABEL} olabilir.` : "");
+  if (isLarge) currentTarget.reportValidity();
+};
 
 const group = "rounded-card border border-line bg-surface p-5 sm:p-6";
 
@@ -57,7 +66,7 @@ export function BookForm({ book, options }: Props) {
                 <TextField label="Satış fiyatı (TL)" name="price" inputMode="decimal" placeholder="129,90" defaultValue={toPriceInput(book?.price)} error={errors.price} />
                 <TextField label="Liste fiyatı (TL)" name="listPrice" inputMode="decimal" defaultValue={toPriceInput(book?.listPrice)} error={errors.listPrice} required={false} hint="Yazılırsa üstü çizili gösterilir." />
                 {!book && <TextField label="Başlangıç stoğu" name="initialStock" type="number" min={0} defaultValue={0} error={errors.initialStock} />}
-                <TextField className="sm:col-span-3" label="Kapak görseli" name="cover" type="file" accept="image/jpeg,image/png,image/webp" error={errors.cover} required={false} hint={book?.coverImage ? "Yeni dosya seçerseniz şimdiki kapağın yerine geçer. JPEG, PNG veya WebP; en çok 5 MB." : "Dikey JPEG, PNG veya WebP; en az 300×450 piksel, en çok 5 MB."} />
+                <TextField className="sm:col-span-3" label="Kapak görseli" name="cover" type="file" accept="image/jpeg,image/png,image/webp" error={errors.cover} required={false} onChange={rejectLargeCover} hint={book?.coverImage ? `Yeni dosya seçerseniz şimdiki kapağın yerine geçer. JPEG, PNG veya WebP; en çok ${MAX_COVER_LABEL}.` : `Dikey JPEG, PNG veya WebP; en az 300×450 piksel, en çok ${MAX_COVER_LABEL}.`} />
                 <CheckboxField label="Satışta (mağazada görünür)" name="isActive" defaultChecked={book?.isActive ?? true} />
                 <CheckboxField label="Ana sayfada öne çıkar" name="isFeatured" defaultChecked={book?.isFeatured ?? false} />
               </div>

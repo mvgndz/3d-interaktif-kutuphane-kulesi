@@ -13,7 +13,7 @@ vi.mock("next/headers", async () => {
 vi.mock("next/cache", async () => (await import("./request")).cacheMock);
 
 // Geliştiricinin .env dosyasındaki gerçek anahtarlar testlere sızmasın.
-for (const key of ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "GEMINI_API_KEY", "GEMINI_BASE_URL", "ERROR_WEBHOOK_URL"]) delete process.env[key];
+for (const key of ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "GEMINI_API_KEY", "GEMINI_BASE_URL", "ERROR_WEBHOOK_URL", "BLOB_READ_WRITE_TOKEN", "BLOB_STORE_ID", "VERCEL", "VERCEL_ENV"]) delete process.env[key];
 const databaseUrl = testDatabaseUrl(`_${process.pid}_${process.env.VITEST_POOL_ID ?? "0"}`);
 Object.assign(process.env, {
   DATABASE_URL: databaseUrl,

@@ -6,7 +6,7 @@ Türkçe çevrim içi kitabevi: katalog ve arama, üyelik, sepet, sipariş, iyzi
 
 ## Bilgisayarda çalıştırma
 
-Gerekenler: Node.js 22.12 veya üstü, PostgreSQL 16 (ya da yalnızca veritabanı için Docker).
+Gerekenler: Node.js 22.12 veya üstü, PostgreSQL 16 (ya da yalnızca veritabanı için Docker). Bilgisayara veritabanı kurmak istemiyorsanız [Vercel ve Neon](docs/vercel.md) yolunu izleyin.
 
 1. Veritabanını hazırlayın. Docker ile:
 
@@ -61,7 +61,8 @@ Gerekenler: Node.js 22.12 veya üstü, PostgreSQL 16 (ya da yalnızca veritaban�
 
 | Konu | Dosya |
 | --- | --- |
-| Sunucuya kurulum, alan adı, HTTPS, güncelleme | [docs/yayin.md](docs/yayin.md) |
+| Vercel'de yayın (bilgisayara veritabanı kurmadan) | [docs/vercel.md](docs/vercel.md) |
+| Kendi sunucunuza kurulum, alan adı, HTTPS, güncelleme | [docs/yayin.md](docs/yayin.md) |
 | iyzico, havale, Gemini, e-posta ve satıcı bilgileri | [docs/dis-servisler.md](docs/dis-servisler.md) |
 | Yedek alma ve geri yükleme | [docs/yedekleme.md](docs/yedekleme.md) |
 | Panelden ve CSV ile kitap ekleme | [docs/kitap-ekleme.md](docs/kitap-ekleme.md) |

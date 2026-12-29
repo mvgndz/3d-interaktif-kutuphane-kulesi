@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resolveAppUrl } from "./app-url";
 
 /** Boş bırakılan değişken tanımsız sayılır; `.env.example` olduğu gibi kopyalanabilir. */
 const optional = <T extends z.ZodType>(schema: T) =>
@@ -10,7 +11,7 @@ const withDefault = <T extends z.ZodType>(schema: T, fallback: z.output<T>) =>
 const schema = z
   .object({
     NODE_ENV: withDefault(z.enum(["development", "test", "production"]), "development"),
-    APP_URL: withDefault(z.url({ protocol: /^https?$/ }), "http://localhost:3000"),
+    APP_URL: z.preprocess(() => resolveAppUrl(), z.url({ protocol: /^https?$/ })),
     DATABASE_URL: z.string().startsWith("postgres", "PostgreSQL bağlantı adresi olmalı"),
     DATABASE_POOL_MAX: withDefault(z.coerce.number().int().min(1).max(100), 10),
     LOG_LEVEL: withDefault(z.enum(["debug", "info", "warn", "error"]), "info"),
@@ -18,6 +19,8 @@ const schema = z
     TRUSTED_PROXY_COUNT: withDefault(z.coerce.number().int().min(1).max(5), 1),
     CRON_SECRET: optional(z.string().min(24, "En az 24 karakter olmalı")),
     UPLOAD_DIR: withDefault(z.string(), "./storage/uploads"),
+    BLOB_READ_WRITE_TOKEN: optional(z.string()),
+    BLOB_STORE_ID: optional(z.string()),
 
     SHIPPING_FEE_KURUS: withDefault(z.coerce.number().int().min(0), 5990),
     FREE_SHIPPING_THRESHOLD_KURUS: withDefault(z.coerce.number().int().min(0), 75000),
@@ -82,6 +85,8 @@ export function resetEnvCache() {
   cached = undefined;
 }
 
+/** Vercel, bağladığı depoyu yeni projelerde BLOB_STORE_ID, eskilerde BLOB_READ_WRITE_TOKEN ile bildirir. */
+export const isBlobConfigured = () => Boolean(getEnv().BLOB_READ_WRITE_TOKEN ?? getEnv().BLOB_STORE_ID);
 export const isIyzicoConfigured = () => Boolean(getEnv().IYZICO_API_KEY);
 export const isIyzicoSandbox = () => getEnv().IYZICO_BASE_URL !== "https://api.iyzipay.com";
 export const isBankTransferConfigured = () => Boolean(getEnv().BANK_IBAN);

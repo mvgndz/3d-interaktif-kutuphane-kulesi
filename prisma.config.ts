@@ -8,5 +8,6 @@ export default defineConfig({
     seed: "tsx --conditions=react-server prisma/seed.ts",
   },
   // `prisma generate` bağlantı gerektirmez; bu yüzden değişken yoksa boş bırakılır.
-  datasource: { url: process.env.DATABASE_URL ?? "" },
+  // Göçler tek oturum ister: havuzlu adres kullanan sağlayıcılar doğrudan adresi ayrıca verir (Neon: DATABASE_URL_UNPOOLED).
+  datasource: { url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || "" },
 });
