@@ -1,4 +1,5 @@
 import { DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
+import type { ThemeId } from "../../themes/registry";
 import { createFloorPlan, type FloorPlan } from "../interior/plan";
 import { linear } from "../palette";
 import { createRandom } from "../random";
@@ -39,9 +40,10 @@ function createSign(brand: string, z: number): { mesh: Mesh; dispose: () => void
   return { mesh, dispose: () => { material.map?.dispose(); material.dispose(); mesh.geometry.dispose(); } };
 }
 
-export function createTower(floorCount: number, brand: string, uniforms: SceneUniforms, library: TextureLibrary): Tower {
+export function createTower(themes: readonly ThemeId[], brand: string, uniforms: SceneUniforms, library: TextureLibrary): Tower {
+  const floorCount = themes.length;
   const profile = createProfile(floorCount);
-  const plans = Array.from({ length: floorCount }, (_, index) => createFloorPlan(profile, index + 1));
+  const plans = themes.map((theme, index) => createFloorPlan(profile, index + 1, theme));
   const materials = createTowerMaterials(uniforms, library);
   const interiorMaterial = createInteriorMaterial(uniforms);
   interiorMaterial.side = DoubleSide;

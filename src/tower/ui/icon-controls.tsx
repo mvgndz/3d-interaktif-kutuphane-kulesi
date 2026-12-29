@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutGrid, MessageCircleQuestionMark, Search, ShoppingBag, UserRound, Volume2, VolumeX } from "lucide-react";
+import { BookMarked, LayoutGrid, MessageCircleQuestionMark, Search, ShoppingBag, UserRound, Volume2, VolumeX } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
@@ -37,9 +37,9 @@ function QuickSearch() {
   );
 }
 
-type Props = { cartCount: number; isSignedIn: boolean; isSoundOn: boolean; onToggleSound: () => void; onClassic: () => void };
+type Props = { stampCount: number; isPassportOpen: boolean; onPassport: () => void; cartCount: number; isSignedIn: boolean; isSoundOn: boolean; onToggleSound: () => void; onClassic: () => void };
 
-export function IconControls({ cartCount, isSignedIn, isSoundOn, onToggleSound, onClassic }: Props) {
+export function IconControls({ stampCount, isPassportOpen, onPassport, cartCount, isSignedIn, isSoundOn, onToggleSound, onClassic }: Props) {
   const { open } = useChat();
   return (
     <div className="relative flex items-center gap-2">
@@ -49,13 +49,18 @@ export function IconControls({ cartCount, isSignedIn, isSoundOn, onToggleSound, 
           {isSoundOn ? <Volume2 aria-hidden className={ICON} /> : <VolumeX aria-hidden className={ICON} />}
           <Hint>{isSoundOn ? "Sesi kapat" : "Sesi aç"}</Hint>
         </button>
+        <button type="button" aria-expanded={isPassportOpen} aria-label={`Kütüphane pasaportu, ${stampCount} / 5 mühür`} onClick={onPassport} className="kule-simge">
+          <BookMarked aria-hidden className={ICON} />
+          <span aria-hidden className="absolute right-0 bottom-0.5 rounded-full bg-[#0b101a] px-1 text-[0.62rem] font-bold text-(--kule-altin) tabular-nums">{stampCount}/5</span>
+          <Hint>Pasaport</Hint>
+        </button>
         <button type="button" aria-label="Klasik 2D vitrine geç" onClick={onClassic} className="kule-simge">
           <LayoutGrid aria-hidden className={ICON} />
           <Hint>Klasik 2D vitrin</Hint>
         </button>
       </div>
       <div className="kule-cam flex rounded-full p-0.5">
-        <button type="button" aria-haspopup="dialog" aria-label="Kitap danışmanı" onClick={() => open()} className="kule-simge max-[26rem]:hidden">
+        <button type="button" aria-haspopup="dialog" aria-label="Kitap danışmanı" onClick={() => open()} className="kule-simge">
           <MessageCircleQuestionMark aria-hidden className={ICON} />
           <Hint>Kitap danışmanı</Hint>
         </button>

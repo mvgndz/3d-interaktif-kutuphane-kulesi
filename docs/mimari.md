@@ -52,7 +52,11 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 | `scene/textures/` | Prosedürel PBR dokuları ve yazı atlası |
 | `scene/journey.ts` | Dışarıda, yolda, içeride: kameranın durum makinesi |
 | `controls/` | Yörünge ve iç mekân kamerası, uçuş eğrileri, dokunma/fare girdisi |
-| `audio/` | Sentezlenen ortam sesi; bütün ayarlar `audio/config.ts` içindedir |
+| `themes/` | Kategori adından temaya eşleştirme, köşe yerleşimi, filozof metinleri |
+| `props/` | Kubbe, sütun, banker lambası, büst, dedektif masası, küre, sürpriz paketler |
+| `walk/` | Birinci şahıs yürüyüş: çarpışma, yol bulma, radar, yürüyüş kolu, tuşlar |
+| `experiences/` | Deneyim panelleri, okuma masası çekmecesi, kütüphane pasaportu |
+| `audio/` | Sentezlenen ortam sesi ve kısa sesler; bütün ayarlar `audio/config.ts` içindedir |
 | `ui/` | Kuleye ait arayüz; katman (z-index) tablosu `tower.css` başındadır |
 
 - **Katlar** kategori ağacından kurulur: altta lobi, üstünde en fazla beş kategori katı. Fazla kategori komşusuyla birleşir, az kategori alt kategorilerine ayrılır. Kat verisi katalog önbelleğindedir; `expireCatalog()` kuleyi de yeniler.
@@ -70,13 +74,27 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 
 | Aşama | Veri | Kullanım |
 | --- | --- | --- |
-| Faz 3, yürüme | `surfaces`, `surfaceAt()` | Adım sesi için `wood`, `carpet`, `stone` |
-| Faz 3, çarpışma | `colliders`, `frame.inner`, `frame.outer()`, `clearance()` | Mobilya, raf ve cam sınırları |
-| Faz 3, minimap | `zones`, `zoneAt()`, `waypoints` | Bölge adları ve bakış noktaları |
+| Yürüyüş | `surfaces`, `surfaceAt()` | Adım sesi: `wood`, `carpet`, `stone` |
+| Yürüyüş | `colliders`, `ladderCollider()`, `walkLimits()` | Mobilya, kayar merdiven, raf, cam ve perde rayı sınırları |
+| Radar ve deneyimler | `zones`, `waypoints`, `hotspots` | Bölge adları, bakış noktaları, tıklanan nesneler ve başında durulacak yer |
+| Faz 3B, kat kesiti | `FloorInterior.roofGroup` | Tavan, kubbe ve avizeler tek hamlede gizlenir |
+| Faz 3B, zaman dilimi | `interior/lighting.ts` içindeki `LIGHTING` | Lambaların, kubbenin ve huzmenin bütün renk ve şiddetleri |
+| Faz 3B, 360° oda | `nooks` | `bounds`, `cameraPose360`, `defaultHeadingDeg`, isteğe bağlı `panoramaUrl` |
 | Faz 4, kitaplar | `anchors`; katın `slots` ve `books` alanları | Kaide, niş ve göz hizası raflardaki kitap yerleri; gerçek kapak gelince `slots` içindeki süs kitapları gizlenir |
 | Faz 5, perde | `FloorInterior.curtains[].gather` | 0 kapalı, 1 toplanmış; iki yan ayrı ağdır |
 | Faz 5, şömine | `FloorInterior.fire.power` | 0 kor, 1 olağan, 1.6 harlı |
 | Faz 5, lambalar | `lighting.uniforms.uSwitch` | Grup numaraları `interior/kit.ts` içindeki `SWITCH` |
+
+### Temalar ve deneyimler
+
+`resolveThemeForSection()` kategori adını dört temadan birine bağlar; `assignThemes()` her kata bir köşe verir ve dört temanın da en az bir katta bulunmasını sağlar. Polisiye kategorisi yoksa vaka masası en uygun kurgu katına yerleşir. Her katta ayrıca sürpriz kitap masası vardır.
+
+- **Kitaplar yalnızca veritabanındandır.** `adapters/picks.ts` rafı kategorilerden kurar, `picks-logic.ts` açıklama, tür ve sayfa sayısına göre sıralar. Tarayıcı `/api/kule` ucunu okur. Paketlenmiş kitabın adı ve kapağı, paket açılana dek sunucudan çıkmaz.
+- **Vaka ve ikilem metinleri özgündür** (`experiences/content.ts`). Filozof sözleri kamu malı metinlerdendir, kaynakları panelde yazar.
+- **Pasaport** `localStorage` içindeki `ms_pasaport` anahtarında durur, sunucuya gönderilmez.
+- **Tematik eşya** katla birlikte kurulur ve bırakılır; katın `Kit` geometrisine katıldığı için çizim çağrısı artırmaz. Yalnızca dönen veya kayan parçalar ayrı ağdır.
+- **Yeni köşe eklerken** engelleri `themes/layout.ts` içinde verin. `tests/unit/tower-walk.test.ts` her katta her temanın çakışmadığını ve bütün noktalara yürünebildiğini denetler.
+- **Ölçüm.** `/?perf=1` köşede kare hızı, çizim çağrısı, üçgen ve piksel oranını gösterir; `?kat=` ile birlikte kullanılabilir.
 
 Raflardaki süs kitapları bilerek başlıksızdır: katalogda olmayan bir kitap adı hiçbir yerde görünmez.
 

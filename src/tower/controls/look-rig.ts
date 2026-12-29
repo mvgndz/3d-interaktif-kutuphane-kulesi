@@ -6,6 +6,8 @@ import { Damped } from "./smooth-damp";
 /** Tam tura yakın: asansör köşesi dâhil her yer görünür, ama kamera sarmal çizmez. */
 const YAW_LIMIT = 2.9;
 const PITCH_LIMIT = { down: -0.62, up: 0.72 };
+/** Dar ve dik ekranda yatay görüş daralmasın diye dikey açı genişler. */
+export const interiorFov = (width: number, height: number) => MathUtils.lerp(FOV.wide, FOV.tall, MathUtils.smoothstep(height / width, 0.9, 1.7));
 const FOV = { wide: 58, tall: 74 };
 
 type View = { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
@@ -24,7 +26,7 @@ export class LookRig implements DragHandler {
   reducedMotion = false;
 
   setViewport(width: number, height: number, insets: ViewInsets) {
-    this.fov = MathUtils.lerp(FOV.wide, FOV.tall, MathUtils.smoothstep(height / width, 0.9, 1.7));
+    this.fov = interiorFov(width, height);
     this.shiftX.goal = (insets.right - insets.left) / 2;
     this.shiftY.goal = (insets.bottom - insets.top) / 2;
   }

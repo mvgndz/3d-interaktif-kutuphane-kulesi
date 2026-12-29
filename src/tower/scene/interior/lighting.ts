@@ -3,7 +3,27 @@ import { SWITCH, SWITCH_COUNT } from "./kit";
 import type { FloorPlan } from "./plan";
 
 /** Gerçek three.js ışığı eklenmez: ışık sayısı değişince bütün gölgelendiriciler yeniden derlenir ve uçuş takılırdı. */
-export const LAMP_COUNT = 7;
+export const LAMP_COUNT = 9;
+
+/**
+ * İç mekânın bütün ışık ayarları. `height`: döşemeden yükseklik (m), `reach`: ışığın sıfırlandığı uzaklık (m),
+ * `power`: şiddet. Zaman dilimi (gece, altın saat) eklenince yalnızca bu nesnenin karşılığı değişecektir.
+ */
+export const LIGHTING = {
+  /** Tavanı yüksek lobide genel lambalar bu oranda güçlenir. */
+  lobbyBoost: 1.25,
+  fire: { height: 0.75, reach: 7, power: 9, color: [1, 0.5, 0.2] },
+  salon: { height: 4.7, reach: 13, power: 62 },
+  gallery: { height: 4.4, reach: 12, power: 60 },
+  loggia: { height: 3.3, reach: 10, power: 30 },
+  bar: { height: 2.05, reach: 7, power: 11 },
+  shelves: { height: 4.2, reach: 11, power: 38 },
+  lift: { height: 2.85, reach: 6, power: 11 },
+  nook: { height: 2.75, reach: 5, power: 15 },
+  parcels: { height: 1.55, reach: 3.4, power: 2.6 },
+  dome: { rim: { color: "#d08a38", level: 0.26 }, crown: { color: "#ffd796", level: 0.98 } },
+  shaft: { color: "#ffd9a0", level: 0.075 },
+} as const;
 
 export type RoomUniforms = {
   uLampPosition: IUniform<Vector4[]>;
@@ -18,7 +38,7 @@ export type RoomUniforms = {
 
 type Lamp = { x: number; y: number; z: number; reach: number; power: number; group: number };
 
-function lampsOf({ frame, design, furniture, waypoints }: FloorPlan): Lamp[] {
+function lampsOf({ frame, design, furniture, waypoints, hotspots }: FloorPlan): Lamp[] {
   const { fire, bar, daybed } = furniture;
   const gallery = frame.at((120 * Math.PI) / 180, (frame.inner + frame.tip) / 2);
   const loggiaAngle = (daybed.from + daybed.to) / 2;
@@ -26,15 +46,22 @@ function lampsOf({ frame, design, furniture, waypoints }: FloorPlan): Lamp[] {
   const shelves = waypoints.find((point) => point.id === "kitaplik")!.position;
   const lift = frame.at((302 * Math.PI) / 180, frame.inner + 1.5);
   const barAngle = (bar.from + bar.to) / 2;
-  const high = design.isLobby ? 1.25 : 1;
+  const high = design.isLobby ? LIGHTING.lobbyBoost : 1;
+  const nook = hotspots.find((spot) => spot.id === "tema")!;
+  const lamp = (name: "fire" | "salon" | "gallery" | "loggia" | "bar" | "shelves" | "lift" | "nook" | "parcels", { x, z }: { x: number; z: number }, group: number, boost = 1): Lamp => {
+    const { height, reach, power } = LIGHTING[name];
+    return { x, y: frame.y + height, z, reach, power: power * boost, group };
+  };
   return [
-    { x: fire.x, y: frame.y + 0.75, z: fire.z, reach: 7, power: 9, group: SWITCH.fixed },
-    { x: fire.x, y: frame.y + 4.7, z: fire.z, reach: 13, power: 62 * high, group: SWITCH.salon },
-    { x: gallery.x, y: frame.y + 4.4, z: gallery.z, reach: 12, power: 60 * high, group: SWITCH.gallery },
-    { x: loggia.x, y: frame.y + 3.3, z: loggia.z, reach: 10, power: 30, group: SWITCH.loggia },
-    { x: Math.cos(barAngle) * (bar.outer + 0.15), y: frame.y + 2.05, z: Math.sin(barAngle) * (bar.outer + 0.15), reach: 7, power: 11, group: SWITCH.bar },
-    { x: shelves.x, y: frame.y + 4.2, z: shelves.z, reach: 11, power: 38 * high, group: SWITCH.shelves },
-    { x: lift.x, y: frame.y + 2.85, z: lift.z, reach: 6, power: 11, group: SWITCH.fixed },
+    lamp("fire", fire, SWITCH.fixed),
+    lamp("salon", fire, SWITCH.salon, high),
+    lamp("gallery", gallery, SWITCH.gallery, high),
+    lamp("loggia", loggia, SWITCH.loggia),
+    lamp("bar", { x: Math.cos(barAngle) * (bar.outer + 0.15), z: Math.sin(barAngle) * (bar.outer + 0.15) }, SWITCH.bar),
+    lamp("shelves", shelves, SWITCH.shelves, high),
+    lamp("lift", lift, SWITCH.fixed),
+    lamp("nook", { x: (nook.position.x + nook.stand.x) / 2, z: (nook.position.z + nook.stand.z) / 2 }, SWITCH.gallery),
+    lamp("parcels", { x: furniture.parcels.x * 0.96, z: furniture.parcels.z * 0.96 }, SWITCH.fixed),
   ];
 }
 
@@ -59,7 +86,7 @@ export function createRoomLighting(plan: FloorPlan) {
       lamps.forEach(({ power, group }, index) => {
         const level = power * uniforms.uSwitch.value[group]! * (index === 0 ? flicker : 1);
         const color = uniforms.uLampColor.value[index]!;
-        if (index === 0) color.set(1, 0.5, 0.2).multiplyScalar(level);
+        if (index === 0) color.set(...LIGHTING.fire.color).multiplyScalar(level);
         else color.copy(warm).multiplyScalar(level);
       });
     },

@@ -1,4 +1,5 @@
-import { AUDIO } from "./config";
+import { AUDIO, type EffectName } from "./config";
+import { createGrain, scheduleEffect } from "./effects";
 
 /** Kahverengi gürültü: enerjisi alçak frekanslarda toplanır, rüzgâr ve uğultunun hammaddesidir. */
 function createNoise(context: AudioContext, seconds: number): AudioBuffer {
@@ -28,6 +29,7 @@ type Graph = {
   outdoor: GainNode;
   room: GainNode;
   whoosh: { filter: BiquadFilterNode; gain: GainNode };
+  grain: AudioBuffer;
 };
 
 type Sway = { every: number; depth: number };
@@ -41,6 +43,7 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
  */
 export class AmbienceEngine {
   private graph: Graph | null = null;
+  private isOn = false;
   private suspendTimer: ReturnType<typeof setTimeout> | undefined;
   private indoor = 0;
   private sent = { indoor: -1, speed: -1 };
@@ -87,7 +90,7 @@ export class AmbienceEngine {
     hum.start();
 
     const whoosh = layer("bandpass", { frequency: AUDIO.whoosh.lowFrequency, q: AUDIO.whoosh.q, level: 0 }, 1.25, outdoor);
-    return { context, master, glass, outdoor, room, whoosh };
+    return { context, master, glass, outdoor, room, whoosh, grain: createGrain(context) };
   }
 
   async start() {
@@ -96,11 +99,13 @@ export class AmbienceEngine {
     this.sent = { indoor: -1, speed: -1 };
     this.travel(this.indoor, 0);
     await this.graph.context.resume();
+    this.isOn = true;
     this.fade(AUDIO.master.level, AUDIO.master.fadeIn);
   }
 
   stop() {
     if (!this.graph) return;
+    this.isOn = false;
     this.fade(0, AUDIO.master.fadeOut);
     this.suspendTimer = setTimeout(() => void this.graph?.context.suspend(), AUDIO.master.fadeOut * 1000 + 200);
   }
@@ -126,6 +131,11 @@ export class AmbienceEngine {
       whoosh.filter.frequency.setTargetAtTime(lowFrequency * (highFrequency / lowFrequency) ** rush, now, follow);
       whoosh.gain.gain.setTargetAtTime(level * rush ** 1.3, now, follow);
     }
+  }
+
+  /** Kısa ses; ses kapalıyken hiçbir şey çalınmaz. */
+  effect(name: EffectName) {
+    if (this.graph && this.isOn) scheduleEffect(this.graph.context, this.graph.master, this.graph.grain, name, this.graph.context.currentTime + 0.01);
   }
 
   private fade(level: number, seconds: number) {

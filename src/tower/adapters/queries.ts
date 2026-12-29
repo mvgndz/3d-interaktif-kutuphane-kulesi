@@ -4,6 +4,7 @@ import { cachedCatalog } from "@/lib/cache";
 import { db } from "@/lib/db";
 import { bookCardInclude, toBookCard } from "@/modules/catalog/dto";
 import { loadCategoryTree } from "@/modules/catalog/queries";
+import { assignThemes } from "../themes/registry";
 import { MIN_FLOORS, planCategoryFloors, type TowerFloor } from "./floors";
 
 const BOOKS_PER_FLOOR = 6;
@@ -29,10 +30,10 @@ const loadShelf = async ({ where, orderBy }: Shelf) => {
   return { bookCount, books: books.map(toBookCard) };
 };
 
-type Draft = Omit<TowerFloor, "level">;
+type Draft = Omit<TowerFloor, "level" | "theme">;
 
 const loadCollection = async (collection: Collection): Promise<Draft> => ({
-  name: collection.name, description: collection.description, href: collection.href, sections: [], ...(await loadShelf(collection)),
+  name: collection.name, description: collection.description, href: collection.href, sections: [], categoryIds: [], ...(await loadShelf(collection)),
 });
 
 async function loadLobby(): Promise<{ floor: Draft; source: Collection }> {
@@ -60,7 +61,7 @@ export async function loadTowerFloors(): Promise<TowerFloor[]> {
           where: { categories: { some: { category: { OR: [{ id: { in: ids } }, { parentId: { in: ids } }] } } } },
           orderBy: [{ isFeatured: "desc" }, { soldCount: "desc" }, { id: "asc" }],
         });
-        return { name, description, href: roots.length === 1 ? `/kategori/${roots[0]!.slug}` : null, sections: sections.map((section) => ({ name: section.name, href: `/kategori/${section.slug}` })), ...shelf };
+        return { name, description, categoryIds: ids, href: roots.length === 1 ? `/kategori/${roots[0]!.slug}` : null, sections: sections.map((section) => ({ name: section.name, href: `/kategori/${section.slug}` })), ...shelf };
       }),
     )),
   ];
@@ -70,7 +71,8 @@ export async function loadTowerFloors(): Promise<TowerFloor[]> {
     const floor = await loadCollection(collection);
     if (floor.bookCount > 0) drafts.push(floor);
   }
-  return drafts.map((draft, index) => ({ ...draft, level: index + 1 }));
+  const themes = assignThemes(drafts);
+  return drafts.map((draft, index) => ({ ...draft, level: index + 1, theme: themes[index]! }));
 }
 
 export const getTowerFloors = cachedCatalog("tower-floors", loadTowerFloors);

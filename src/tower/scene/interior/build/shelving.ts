@@ -82,8 +82,8 @@ function addPlaques(kit: Kit, { frame, shelfBays }: FloorPlan, plaques: readonly
   });
 }
 
-/** Rayda kayan pirinç kitaplık merdiveni. */
-export function addLadder(kit: Kit, { frame, furniture, design }: FloorPlan) {
+/** Pirinç rayda kayan ceviz kitaplık merdiveni. Ray duvarda kalır, merdivenin kendisi ayrı ağdır ki kayabilsin. */
+export function addLadder(kit: Kit, rolling: Kit, { frame, furniture, design }: FloorPlan) {
   const { ladder: theta } = furniture;
   const [out, side] = [new Vector3(Math.cos(theta), 0, Math.sin(theta)), new Vector3(-Math.sin(theta), 0, Math.cos(theta))];
   const top = design.isLobby ? 3.75 : 3.28;
@@ -92,10 +92,10 @@ export function addLadder(kit: Kit, { frame, furniture, design }: FloorPlan) {
     return out.clone().multiplyScalar(frame.inner + 0.66 - t * 0.56).addScaledVector(side, across).setY(frame.y + up);
   };
   for (const across of [-0.23, 0.23]) {
-    strut(kit.wood, at(across, 0.05), at(across, top), 0.026, {}, 8);
-    kit.brass.add(slab(0.05, 0.09, 0.05, 0.02), facing(at(across, 0.05).x, frame.y + 0.045, at(across, 0.05).z, theta));
+    strut(rolling.wood, at(across, 0.05), at(across, top), 0.026, {}, 8);
+    rolling.brass.add(slab(0.05, 0.09, 0.05, 0.02), facing(at(across, 0.05).x, frame.y + 0.045, at(across, 0.05).z, theta));
   }
-  for (let up = 0.32; up < top - 0.1; up += 0.3) strut(kit.wood, at(-0.23, up), at(0.23, up), 0.016, {}, 6);
+  for (let up = 0.32; up < top - 0.1; up += 0.3) strut(rolling.wood, at(-0.23, up), at(0.23, up), 0.016, {}, 6);
   const rail = { segments: 20, from: theta - 0.42, to: theta + 0.42, facing: "out" } as const;
   kit.brass.band(circle(frame.inner + 0.09, frame.y + top - 0.07), circle(frame.inner + 0.09, frame.y + top - 0.035), rail);
 }

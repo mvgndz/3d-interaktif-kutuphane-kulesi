@@ -12,7 +12,7 @@ const toPixel = (metres: number) => (metres / SPAN) * SIZE;
  * Zeminin pişmiş ışığı. Kırmızı kanal mobilyaların temas gölgesi, yeşil kanal lambaların zemine düşen havuzudur.
  * Gölgeler çarpışma listesinden boyanır; mobilya taşınırsa gölgesi de taşınır.
  */
-export function createFloorShade({ frame, colliders, furniture }: FloorPlan): Texture {
+export function createFloorShade({ frame, colliders, furniture, hotspots }: FloorPlan): Texture {
   const canvas = document.createElement("canvas");
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -66,6 +66,8 @@ export function createFloorShade({ frame, colliders, furniture }: FloorPlan): Te
   };
   furniture.pedestals.forEach(({ x, z }) => pool(x, z, 1.15, 150));
   furniture.lamps.forEach(({ x, z }) => pool(x, z, 1.5, 130));
+  for (const { stand } of hotspots.filter(({ id }) => id === "tema")) pool(stand.x, stand.z, 1.5, 85);
+  pool(furniture.parcels.x, furniture.parcels.z, 1.1, 95);
   const bar = furniture.bar;
   for (const share of [0.16, 0.5, 0.84]) {
     const theta = bar.from + (bar.to - bar.from) * share;

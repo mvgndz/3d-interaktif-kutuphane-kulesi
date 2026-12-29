@@ -1,4 +1,10 @@
-import { Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, type BufferGeometry, type MeshStandardMaterial } from "three";
+import { Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, type BufferGeometry, type Material, type MeshStandardMaterial } from "three";
+import { createArtTexture } from "../../props/art";
+import { addDome, createLightShaft } from "../../props/dome";
+import { addNook, addParcels } from "../../props/nook";
+import { addCrownMoulding, addPilasters } from "../../props/signature";
+import type { ThemeId } from "../../themes/registry";
+import { createWalkGrid, type WalkGrid } from "../../walk/grid";
 import { createRandom } from "../random";
 import type { Task } from "../tasks";
 import { createWayfindingTexture, type FloorLabel } from "../textures/lettering";
@@ -14,13 +20,13 @@ import { addLadder, addShelving, layoutBooks, type BookCrowd } from "./build/she
 import { createCurtains, type Curtain } from "./curtains";
 import { createFire, type Fire } from "./fire";
 import { createFloorShade } from "./floor-shade";
-import { createKit, KIT_MATERIALS } from "./kit";
+import { createKit, KIT_MATERIALS, type Kit } from "./kit";
 import { createRoomLighting, type RoomLighting } from "./lighting";
 import { createRoomMaterials, type RoomMaterials } from "./materials";
-import type { FloorPlan } from "./plan";
+import { LADDER_TRAVEL, type FloorPlan } from "./plan";
 
 /** Kata yazılacak gerçek adlar: raf plakaları ve asansör rehberi. */
-export type FloorContent = { plaques: readonly string[]; directory: readonly FloorLabel[] };
+export type FloorContent = { plaques: readonly string[]; directory: readonly FloorLabel[]; theme: ThemeId };
 
 export type FloorInterior = {
   plan: FloorPlan;
@@ -34,9 +40,18 @@ export type FloorInterior = {
   /** Faz 4: kancaya gerçek kitap gelince o kancadaki süs kitapları gizlenir. */
   books: InstancedMesh;
   slots: BookCrowd["slots"];
+  /** Tavan, kubbe ve avizeler; kat kesiti görünümünde tek hamlede gizlenir. */
+  roofGroup: Group;
+  ladder: Ladder;
+  walkGrid: WalkGrid;
   update: (time: number, pixelScale: number) => void;
   dispose: () => void;
 };
+
+/** Kayar merdivenin raydaki yeri (radyan, dinlenme açısına göre). */
+export type Ladder = { value: number; goal: number };
+
+const LADDER_SPEED = 1.7;
 
 /** Sırt ortası hafif bombeli kitap. Yerel ölçü 1 birimdir; arka ve alt yüz hiç görünmediği için yoktur. */
 function createBookGeometry(): BufferGeometry {
@@ -67,10 +82,10 @@ function createBookGeometry(): BufferGeometry {
  */
 export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, library: TextureLibrary, content: FloorContent): Task<FloorInterior> {
   const random = createRandom(9000 + plan.level * 37);
-  const kit = createKit();
+  const [kit, roof, rolling] = [createKit(), createKit(), createKit()];
   addGround(kit, profile, plan);
   yield;
-  yield* addCeiling(kit, profile, plan);
+  yield* addCeiling(roof, profile, plan);
   yield;
   addFacadeFrame(kit, profile, plan);
   yield;
@@ -79,7 +94,10 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
   yield;
   yield* addShelving(kit, plan, content.plaques);
   yield;
-  addLadder(kit, plan);
+  addLadder(kit, rolling, plan);
+  addPilasters(kit, plan);
+  addCrownMoulding(kit, plan);
+  yield;
   yield* addPedestals(kit, plan);
   yield;
   addFireTable(kit, plan);
@@ -87,7 +105,7 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
   yield;
   addChairs(kit, plan);
   yield;
-  addChandelier(kit, plan, random);
+  addChandelier(roof, plan, random);
   yield;
   yield* addBar(kit, plan, random);
   yield;
@@ -101,28 +119,56 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
   yield;
   addLift(kit, plan);
   yield;
+  const spinners = addNook(kit, plan);
+  yield;
+  addParcels(kit, plan);
+  if (plan.design.isLobby) addDome(roof, plan);
+  yield;
+  const walkGrid = yield* createWalkGrid(plan);
 
   const lighting = createRoomLighting(plan);
   lighting.uniforms.uShade.value = createFloorShade(plan);
   yield;
   const materials = createRoomMaterials(library, plan.design, lighting.uniforms);
   materials.setSign(createWayfindingTexture(content.plaques, content.directory, plan.level));
+  materials.setArt(createArtTexture(plan.theme));
   yield;
 
   const group = new Group();
   group.name = `kat-${plan.level}`;
   const meshes: Mesh[] = [];
-  for (const name of KIT_MATERIALS) {
-    if (kit[name].isEmpty) continue;
-    const mesh = new Mesh(kit[name].build(), materials[name]);
-    mesh.name = name;
-    meshes.push(mesh);
-    yield;
+  function* assemble(source: Kit, parent: Group): Task {
+    for (const name of KIT_MATERIALS) {
+      if (source[name].isEmpty) continue;
+      const mesh = new Mesh(source[name].build(), materials[name]);
+      mesh.name = name;
+      meshes.push(mesh);
+      parent.add(mesh);
+      yield;
+    }
   }
+  const [roofGroup, ladderGroup] = [new Group(), new Group()];
+  roofGroup.name = "roofGroup";
+  yield* assemble(kit, group);
+  yield* assemble(roof, roofGroup);
+  yield* assemble(rolling, ladderGroup);
+  const turning: { object: Group; speed: number }[] = [];
+  for (const { kit: part, position, tilt, speed } of spinners) {
+    const [holder, object] = [new Group(), new Group()];
+    yield* assemble(part, object);
+    holder.position.copy(position);
+    holder.rotation.z = tilt;
+    holder.add(object);
+    group.add(holder);
+    turning.push({ object, speed });
+  }
+  const shaft = plan.design.isLobby ? createLightShaft(plan, lighting.uniforms) : null;
+  if (shaft) roofGroup.add(shaft);
   const glass = new Mesh(buildFloorGlass(profile, plan.level), materials.glass);
   glass.name = "cam";
   glass.renderOrder = 2;
   meshes.push(glass);
+  group.add(glass, roofGroup, ladderGroup);
   yield;
 
   const crowd = yield* layoutBooks(plan, random);
@@ -137,21 +183,32 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
 
   const drapes = createCurtains(plan, materials.linen as MeshStandardMaterial);
   const fire = createFire(plan, lighting.uniforms.uDissolve);
-  group.add(...meshes, books, ...drapes.curtains.map((curtain) => curtain.mesh), fire.group);
+  group.add(books, ...drapes.curtains.map((curtain) => curtain.mesh), fire.group);
   group.matrixAutoUpdate = false;
   group.updateMatrixWorld(true);
 
+  const ladder: Ladder = { value: 0, goal: 0 };
+  let clock: number | null = null;
+
   return {
-    plan, group, lighting, materials, fire, books,
+    plan, group, roofGroup, ladder, walkGrid, lighting, materials, fire, books,
     curtains: drapes.curtains,
     slots: crowd.slots,
     update: (time, pixelScale) => {
       lighting.update(time);
       fire.update(time, pixelScale);
       drapes.update(time);
+      const delta = clock === null ? 0 : Math.min(0.1, time - clock);
+      clock = time;
+      for (const { object, speed } of turning) object.rotation.y = time * speed;
+      ladder.goal = Math.min(LADDER_TRAVEL, Math.max(-LADDER_TRAVEL, ladder.goal));
+      ladder.value += (ladder.goal - ladder.value) * (1 - Math.exp(-delta * LADDER_SPEED));
+      ladderGroup.rotation.y = -ladder.value;
     },
     dispose: () => {
       meshes.forEach((mesh) => mesh.geometry.dispose());
+      shaft?.geometry.dispose();
+      (shaft?.material as Material | undefined)?.dispose();
       books.geometry.dispose();
       books.dispose();
       lighting.uniforms.uShade.value?.dispose();

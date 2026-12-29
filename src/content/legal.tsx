@@ -82,6 +82,7 @@ export function Privacy() {
         <li>ms_oturum: giriş yaptığınızda oturumunuzu 30 gün açık tutar.</li>
         <li>ms_sepet: üye olmadan doldurduğunuz sepeti 60 gün hatırlar.</li>
         <li>ms_vitrin: ana sayfanın 3D kule mi klasik vitrin mi açılacağını hatırlar; seçtiğinizde 1 yıl, cihazınız 3D gösteremediğinde 1 gün.</li>
+        <li>ms_pasaport ve ms_kule_ses (tarayıcı deposu): 3D kuledeki mühürlerinizi ve ses tercihinizi hatırlar; yalnızca cihazınızda durur, bize gönderilmez.</li>
       </ul>
       <p>Kitap danışmanıyla sohbetiniz yalnızca tarayıcı sekmenizde tutulur ve sekmeyi kapatınca silinir.</p>
       <h2>Ödeme güvenliği</h2>

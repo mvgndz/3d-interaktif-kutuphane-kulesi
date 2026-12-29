@@ -4,10 +4,11 @@ import { LookRig } from "../controls/look-rig";
 import { OrbitRig } from "../controls/orbit-rig";
 import { copyPose, createPose, type CameraPose, type ViewInsets } from "../controls/pose";
 import { outsideRoute } from "../controls/routes";
-import type { FloorPlan, ZoneId } from "./interior/plan";
+import { WalkRig } from "../walk/walk-rig";
+import type { FloorPlan, ViewId } from "./interior/plan";
 import type { TowerProfile } from "./tower/profile";
 
-export type Place = { level: number | null; view: ZoneId };
+export type Place = { level: number | null; view: ViewId; /** Okur sabit bakışta değil, yürüyor. */ walking?: boolean };
 /** Arayüzün bilmesi gereken an: dışarıda, yolda ya da bir katın içinde. */
 export type Phase = "outside" | "moving" | "inside";
 
@@ -21,6 +22,7 @@ type Jump = { clock: number; hasLanded: boolean };
 export class Journey {
   readonly orbit: OrbitRig;
   readonly look = new LookRig();
+  readonly walk = new WalkRig();
   readonly pose = createPose();
   place: Place = { level: null, view: "salon" };
   phase: Phase = "outside";
@@ -34,7 +36,7 @@ export class Journey {
   private flight: Flight | null = null;
   private jump: Jump | null = null;
   /** Uçuş yokken pozu veren kamera. */
-  private seat: "orbit" | "look" = "orbit";
+  private seat: "orbit" | "look" | "walk" = "orbit";
   private wasStarted = false;
 
   constructor(private readonly profile: TowerProfile, private readonly plans: readonly FloorPlan[], private readonly isReady: (level: number) => boolean) {
@@ -44,12 +46,14 @@ export class Journey {
   setViewport(width: number, height: number, insets: ViewInsets) {
     this.orbit.setViewport(width, height, insets);
     this.look.setViewport(width, height, insets);
+    this.walk.setViewport(width, height, insets);
   }
 
   setReducedMotion(value: boolean) {
     this.reducedMotion = value;
     this.orbit.reducedMotion = value;
     this.look.reducedMotion = value;
+    this.walk.reducedMotion = value;
   }
 
   /** Yolculuk sırasında ayrıntısı görünmesi gereken katlar. */
@@ -68,8 +72,13 @@ export class Journey {
 
   go(next: Place) {
     const previous = this.place;
-    if (previous.level === next.level && (next.level === null || previous.view === next.view)) return;
+    if (previous.level === next.level && (next.level === null || (previous.view === next.view && previous.walking === next.walking))) return;
     this.place = next;
+    // Yürümeye geçmek bir yolculuk değildir: okur olduğu yerden adım atar. Yoldaysa inişte yürümeye başlar.
+    if (next.walking && previous.level === next.level) {
+      if (this.phase === "inside") this.land();
+      return;
+    }
     // İlk açılışta (?kat= bağlantısı) uçacak bir yer yoktur; perde açılınca okur zaten içeridedir.
     if (this.reducedMotion || !this.wasStarted) {
       this.jump = { clock: this.wasStarted ? 0 : VEIL.close, hasLanded: false };
@@ -102,9 +111,12 @@ export class Journey {
     const { level } = this.place;
     this.flight = null;
     this.departed = null;
-    this.seat = level === null ? "orbit" : "look";
+    this.seat = level === null ? "orbit" : this.place.walking ? "walk" : "look";
     this.phase = level === null ? "outside" : "inside";
-    if (level !== null) this.look.settle(this.viewOf(this.place));
+    if (level === null) return;
+    if (!this.place.walking) this.look.settle(this.viewOf(this.place));
+    else if (this.jump) this.walk.start(this.planOf(level), this.look.poseFor(this.viewOf(this.place), createPose()));
+    else this.walk.start(this.planOf(level), this.pose);
   }
 
   private updateJump(delta: number) {
@@ -133,7 +145,7 @@ export class Journey {
     if (this.flight) {
       copyPose(this.flight.update(delta, this.place.level === null || this.isReady(this.place.level)), this.pose);
       if (this.flight.isDone) this.land();
-    } else copyPose(this.seat === "look" ? this.look.update(delta) : this.orbit.update(delta, isPressed), this.pose);
+    } else copyPose(this.seat === "walk" ? this.walk.update(delta) : this.seat === "look" ? this.look.update(delta) : this.orbit.update(delta, isPressed), this.pose);
     this.inside = this.locate(this.pose.position);
     return this.pose;
   }
@@ -142,6 +154,16 @@ export class Journey {
   private locate({ x, y, z }: Vector3): number | null {
     if (Math.hypot(x, z) > this.profile.radius(Math.atan2(z, x), y)) return null;
     return Math.min(this.profile.floorCount, Math.max(1, 1 + Math.floor((y - this.profile.floorY(1)) / (this.profile.floorY(2) - this.profile.floorY(1)))));
+  }
+
+  /** O an girdiyi alan kamera. */
+  get handler() {
+    if (this.phase === "moving") return null;
+    return this.seat === "walk" ? this.walk : this.seat === "look" ? this.look : this.orbit;
+  }
+
+  get isWalking() {
+    return this.phase === "inside" && this.seat === "walk";
   }
 
   /** Örtü kapalıyken yer değiştiriliyor; katlar erimeden, bir anda yer değiştirir. */

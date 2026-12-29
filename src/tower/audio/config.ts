@@ -46,4 +46,21 @@ export const AUDIO = {
     fullSpeed: 48,
     follow: 0.12,
   },
+
+  /**
+   * Kısa sesler. Her biri bir veya birkaç vuruştan oluşur. `noise`: süzülmüş gürültü, `tone`: sinüs tınısı.
+   * `at`: başlangıç (sn), `attack`/`decay`: yükselme ve sönme (sn). `spread`: her çalışta perde bu oranda oynar.
+   */
+  effects: {
+    stepWood: { spread: 0.14, hits: [{ kind: "noise", type: "bandpass", frequency: 210, q: 1.1, level: 0.95, at: 0, attack: 0.004, decay: 0.07 }, { kind: "noise", type: "bandpass", frequency: 1500, q: 0.9, level: 0.11, at: 0.012, attack: 0.003, decay: 0.03 }] },
+    stepCarpet: { spread: 0.12, hits: [{ kind: "noise", type: "lowpass", frequency: 260, q: 0.4, level: 0.72, at: 0, attack: 0.018, decay: 0.09 }] },
+    stepStone: { spread: 0.1, hits: [{ kind: "noise", type: "bandpass", frequency: 520, q: 1.4, level: 0.6, at: 0, attack: 0.002, decay: 0.045 }, { kind: "noise", type: "highpass", frequency: 2600, q: 0.5, level: 0.09, at: 0.004, attack: 0.002, decay: 0.05 }] },
+    paper: { spread: 0.2, hits: [{ kind: "noise", type: "bandpass", frequency: 3400, q: 0.7, level: 0.1, at: 0, attack: 0.05, decay: 0.12 }, { kind: "noise", type: "bandpass", frequency: 5200, q: 0.8, level: 0.08, at: 0.11, attack: 0.02, decay: 0.16 }] },
+    stamp: { spread: 0.05, hits: [{ kind: "noise", type: "lowpass", frequency: 170, q: 0.8, level: 0.75, at: 0, attack: 0.003, decay: 0.11 }, { kind: "tone", frequency: 92, level: 0.24, at: 0, attack: 0.004, decay: 0.14 }, { kind: "noise", type: "bandpass", frequency: 1900, q: 0.8, level: 0.05, at: 0.05, attack: 0.01, decay: 0.05 }] },
+    parcel: { spread: 0.12, hits: [{ kind: "noise", type: "bandpass", frequency: 2500, q: 0.6, level: 0.12, at: 0, attack: 0.09, decay: 0.12 }, { kind: "noise", type: "bandpass", frequency: 4100, q: 0.9, level: 0.12, at: 0.2, attack: 0.03, decay: 0.1 }, { kind: "noise", type: "bandpass", frequency: 3000, q: 0.7, level: 0.09, at: 0.38, attack: 0.05, decay: 0.26 }] },
+    brass: { spread: 0.02, hits: [{ kind: "tone", frequency: 587, level: 0.085, at: 0, attack: 0.006, decay: 0.9 }, { kind: "tone", frequency: 1318, level: 0.03, at: 0, attack: 0.004, decay: 0.55 }, { kind: "tone", frequency: 2211, level: 0.012, at: 0, attack: 0.003, decay: 0.3 }] },
+    ladder: { spread: 0.05, hits: [{ kind: "noise", type: "bandpass", frequency: 310, q: 2.2, level: 0.42, at: 0, attack: 0.3, decay: 0.7 }, { kind: "tone", frequency: 176, level: 0.02, at: 0.1, attack: 0.2, decay: 0.6 }] },
+  },
 } as const;
+
+export type EffectName = keyof typeof AUDIO.effects;

@@ -10,7 +10,13 @@ import type { FloorContent } from "./interior/floor-interior";
 import type { Phase, Place } from "./journey";
 import { EXPOSURE } from "./palette";
 import { FrameMonitor, QUALITY_TIERS } from "./quality";
-import { TowerWorld, type AmbienceListener } from "./tower-world";
+import { Gauge } from "./gauge";
+import type { HotspotId } from "./interior/plan";
+import type { Point } from "./interior/colliders";
+import { TowerWorld, type AmbienceListener, type InsideListener } from "./tower-world";
+
+/** Arayüzden sahneye verilen komutlar. */
+export type TowerControls = { walkTo: (point: Point) => void; visit: (id: HotspotId) => void; interact: () => void; steer: (forward: number, side: number, isRunning: boolean) => void; setRadar: (player: SVGGElement | null) => void };
 
 export type StageProps = {
   brand: string;
@@ -24,7 +30,9 @@ export type StageProps = {
   veil: RefObject<HTMLDivElement | null>;
   onHover: (level: number | null) => void;
   onSelect: (level: number) => void;
-  onConsole: () => void;
+  controlsRef: RefObject<TowerControls | null>;
+  label: RefObject<HTMLDivElement | null>;
+  inside: InsideListener;
   onPhase: (phase: Phase) => void;
   onAmbience: AmbienceListener;
   onReady: () => void;
@@ -32,7 +40,7 @@ export type StageProps = {
 };
 
 function Tower(props: StageProps & { samples: number | null; onSlow: () => void }) {
-  const { brand, contents, hovered, selected, place, insets, reducedMotion, tag, veil, samples, onHover, onSelect, onConsole, onReady, onLost, onSlow } = props;
+  const { brand, contents, hovered, selected, place, insets, reducedMotion, tag, veil, samples, controlsRef, label, onHover, onSelect, onReady, onLost, onSlow } = props;
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
@@ -44,6 +52,7 @@ function Tower(props: StageProps & { samples: number | null; onSlow: () => void 
   const reportLost = useEffectEvent(onLost);
   const reportPhase = useEffectEvent(props.onPhase);
   const reportAmbience = useEffectEvent(props.onAmbience);
+  const report = useEffectEvent(<Name extends keyof InsideListener>(name: Name, ...args: Parameters<InsideListener[Name]>) => (props.inside[name] as (...values: typeof args) => void)(...args));
 
   useEffect(() => world.mount(scene, gl), [world, scene, gl]);
   useEffect(() => world.input.attach(gl.domElement), [world, gl]);
@@ -57,6 +66,40 @@ function Tower(props: StageProps & { samples: number | null; onSlow: () => void 
     return () => world.setOverlay(null, null);
   }, [world, tag, veil]);
   useEffect(() => world.listen(reportPhase, reportAmbience), [world]);
+  useEffect(() => world.listenInside({
+    onHotspot: (id) => report("onHotspot", id), onActivate: (id) => report("onActivate", id), onZone: (zone) => report("onZone", zone),
+    onStep: (surface) => report("onStep", surface), onWalked: () => report("onWalked"),
+  }), [world]);
+  useEffect(() => {
+    world.setInsideOverlay(label.current);
+    controlsRef.current = {
+      walkTo: (point) => world.walkTo(point), visit: (id) => world.visit(id), interact: () => world.interact(), setRadar: (player) => world.setRadar(player),
+      steer: (forward, side, isRunning) => Object.assign(world.walkInput, { forward, side, isRunning }),
+    };
+    return () => { controlsRef.current = null; };
+  }, [world, controlsRef, label]);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const move = ({ clientX, clientY }: MouseEvent) => {
+      const box = canvas.getBoundingClientRect();
+      world.point({ x: ((clientX - box.left) / box.width) * 2 - 1, y: 1 - ((clientY - box.top) / box.height) * 2 });
+    };
+    const hover = (event: PointerEvent) => { if (event.pointerType !== "touch") move(event); };
+    const out = () => world.point(null);
+    const click = (event: MouseEvent) => {
+      move(event);
+      world.click();
+      if ((event as PointerEvent).pointerType === "touch") world.point(null);
+    };
+    canvas.addEventListener("pointermove", hover);
+    canvas.addEventListener("pointerleave", out);
+    canvas.addEventListener("click", click);
+    return () => {
+      canvas.removeEventListener("pointermove", hover);
+      canvas.removeEventListener("pointerleave", out);
+      canvas.removeEventListener("click", click);
+    };
+  }, [world, gl]);
 
   useEffect(() => {
     const canvas = gl.domElement;
@@ -87,13 +130,6 @@ function Tower(props: StageProps & { samples: number | null; onSlow: () => void 
   return (
     <>
       <primitive object={world.group} />
-      <primitive
-        object={world.consoleHit}
-        onClick={(event: ThreeEvent<MouseEvent>) => {
-          event.stopPropagation();
-          if (event.delta <= 6) onConsole();
-        }}
-      />
       {world.tower.hitAreas.map((mesh, index) => (
         <primitive
           key={mesh.uuid}
@@ -125,6 +161,7 @@ export default function Stage(props: StageProps) {
       aria-hidden
       className="touch-none"
     >
+      <Gauge />
       <Tower {...props} samples={quality.effects ? quality.multisampling : null} onSlow={() => setTier((current) => Math.min(current + 1, QUALITY_TIERS.length - 1))} />
       {quality.effects && (
         <EffectComposer multisampling={quality.multisampling}>

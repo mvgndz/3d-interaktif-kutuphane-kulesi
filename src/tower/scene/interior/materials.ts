@@ -10,6 +10,7 @@ export type RoomMaterials = Record<KitMaterial | "books" | "linen" | "glass", Ma
   /** Katın kendi yansıma haritası hazır olunca bütün malzemelere birden bağlanır. */
   setEnvironment: (texture: Texture) => void;
   setSign: (texture: Texture) => void;
+  setArt: (texture: Texture) => void;
   dispose: () => void;
 };
 
@@ -29,6 +30,8 @@ export function createRoomMaterials(library: TextureLibrary, design: FloorDesign
   all.push(light);
 
   const sign = surface("plain", { color: "#ffffff", roughness: 0.46, metalness: 0.1, emissive: "#ffffff", emissiveIntensity: 0.32 });
+
+  const art = surface("plain", { color: "#ffffff", roughness: 0.62, metalness: 0.02, emissive: "#ffffff", emissiveIntensity: 0.06 });
 
   const glass = new MeshPhysicalMaterial({
     color: "#0b1220", roughness: 0.03, metalness: 0, ior: 1.5, envMapIntensity: 0.55, side: DoubleSide, forceSinglePass: true,
@@ -50,7 +53,7 @@ export function createRoomMaterials(library: TextureLibrary, design: FloorDesign
     matte: surface("plain", { color: "#ffffff", roughness: 0.62, metalness: 0.05 }),
     leaf: surface("plain", { color: "#ffffff", roughness: 0.5, metalness: 0, side: DoubleSide }),
     books: surface("book", { color: "#ffffff", vertexColors: false, roughness: 0.74, metalness: 0, envMapIntensity: 0.5 }),
-    light, sign, glass,
+    light, sign, art, glass,
     setEnvironment: (texture) => {
       for (const material of all) if (!(material instanceof MeshBasicMaterial)) material.envMap = texture;
     },
@@ -58,8 +61,13 @@ export function createRoomMaterials(library: TextureLibrary, design: FloorDesign
       sign.map = texture;
       sign.emissiveMap = texture;
     },
+    setArt: (texture) => {
+      art.map = texture;
+      art.emissiveMap = texture;
+    },
     dispose: () => {
       sign.map?.dispose();
+      art.map?.dispose();
       all.forEach((material) => material.dispose());
     },
   };

@@ -1,4 +1,5 @@
 import type { BookCard } from "@/modules/catalog/dto";
+import type { ThemeId } from "../themes/registry";
 import type { CategoryNode } from "@/modules/catalog/queries";
 
 /** Lobi dâhil kulenin kat sınırları. */
@@ -28,6 +29,10 @@ export type TowerFloor = {
   href: string | null;
   sections: { name: string; href: string }[];
   books: BookCard[];
+  /** Kattaki üst kategoriler; lobide ve koleksiyon katlarında boştur. */
+  categoryIds: string[];
+  /** Tematik köşe (bkz. themes/registry.ts). */
+  theme: ThemeId;
 };
 
 type Group = { nodes: CategoryNode[]; weight: number };

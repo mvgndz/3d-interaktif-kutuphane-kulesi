@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { EffectName } from "./config";
 import { AmbienceEngine } from "./engine";
 
 const STORAGE_KEY = "ms_kule_ses";
@@ -60,5 +61,7 @@ export function useAmbience() {
   /** Sahnenin her karede bildirdiği konum; ses kapalıyken de son değer motorda kalır. */
   const travel = useCallback((indoor: number, speed: number) => engine.current?.travel(indoor, speed), []);
 
-  return { isOn, toggle, begin, travel };
+  const effect = useCallback((name: EffectName) => engine.current?.effect(name), []);
+
+  return { isOn, toggle, begin, travel, effect };
 }

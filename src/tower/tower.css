@@ -5,9 +5,12 @@
  *   40  site başlığı            0  sahne (tuval)
  *   50  danışman düğmesi        1  okunurluk gölgesi
  *   55  KULE                    2  kat etiketi
- *   58  danışman paneli         3  arayüz: üst simgeler, alt şerit
- *   60  bildirimler             4  yan panel: kat kitapları, kat rehberi
- *   70  "İçeriğe geç"           5  geçiş örtüsü
+ *   58  danışman paneli         3  arayüz: üst simgeler, alt şerit, radar, yürüyüş kolu, ipucu çubuğu
+ *   60  bildirimler             4  yan panel: kat kitapları, kat rehberi, deneyimler, pasaport
+ *   70  "İçeriğe geç"           5  okuma masası çekmecesi (deneyimin üstüne açılır)
+ *                               6  geçiş örtüsü
+ *
+ * Nesne etiketi kat etiketiyle aynı katmandadır (2). Yan panel açılınca radar, dar ekranda yürüyüş kolu da kalkar.
  *
  * Danışman paneli sağ altta açılır (640 pikselden geniş ekranda 25rem). Kule o sırada [data-danisman] alır:
  * geniş ekranda sağa yaslı her şey panelin soluna kayar, dar ekranda yan panel kapanır. Böylece hiçbir panel
@@ -79,6 +82,9 @@
   border-radius: 999px;
   color: var(--kule-krem);
   transition: background-color 160ms, color 160ms;
+}
+@media (width < 26rem) {
+  .kule-simge { width: 2.4rem; }
 }
 .kule-simge:hover, .kule-simge[aria-expanded="true"] { background: rgb(255 255 255 / 0.1); }
 .kule-simge[aria-pressed="true"] { color: var(--kule-altin); }
@@ -168,7 +174,7 @@
   .kule[data-iceride="true"] .kule-yan { bottom: calc(var(--kule-kenar) + 4.25rem); }
 }
 
-.kule-ortu { z-index: 5; background: #090f1d; opacity: 0; pointer-events: none; }
+.kule-ortu { z-index: 6; background: #090f1d; opacity: 0; pointer-events: none; }
 /* Işıklı zeminin üstündeki yalın yazı. */
 .kule-yazi { text-shadow: 0 1px 2px rgb(6 10 19 / 0.8), 0 0 18px rgb(6 10 19 / 0.7); }
 
@@ -181,3 +187,89 @@
 }
 
 .kule-kaydir { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.22) transparent; }
+
+/* Deneyimlerin sıcak kâğıdı. Ortak bileşenler (fiyat, sepete ekle) klasik vitrinin renklerine döner. */
+.kule-kagit {
+  --color-ink: #2b1d14;
+  --color-muted: #66553f;
+  --color-brand: #7d4a16;
+  --color-brand-dark: #5f370f;
+  --color-line: #d9cbb0;
+  --color-line-strong: #8c7863;
+  --color-wine: #98321f;
+  --color-sage: #3f5e3a;
+  color: var(--color-ink);
+  background:
+    repeating-linear-gradient(92deg, rgb(120 90 50 / 0.022) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(3deg, rgb(120 90 50 / 0.028) 0 1px, transparent 1px 5px),
+    #f4efe3;
+  box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.65);
+}
+.kule-kagit :focus-visible { outline-color: var(--color-brand); }
+.kule-kagit .kule-kaydir { scrollbar-color: rgb(60 40 20 / 0.3) transparent; }
+.kule-masa { z-index: 5; }
+@media (width >= 48rem) {
+  .kule-kagit { width: 27rem; }
+}
+
+/* Keten kâğıda sarılı paket: çapraz ip ve dokuma. */
+.kule-paket {
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1px), rgb(122 47 34 / 0.55) 0 calc(50% + 1px), transparent 0),
+    repeating-linear-gradient(0deg, rgb(90 66 34 / 0.09) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(90 66 34 / 0.09) 0 1px, transparent 1px 3px),
+    #dfd0ad;
+  box-shadow: inset 0 0 0 1px rgb(90 66 34 / 0.28), 0 2px 0 rgb(90 66 34 / 0.2);
+}
+.kule-paket dl { text-shadow: 0 0 6px #dfd0ad, 0 0 6px #dfd0ad; }
+.kule-paket-acildi { animation: kule-paket 640ms cubic-bezier(0.2, 0.75, 0.2, 1) both; transform-origin: 0 100%; }
+@keyframes kule-paket { from { opacity: 0; transform: perspective(40rem) rotateX(-38deg) scale(0.94); clip-path: inset(0 46% 0 46%); } to { clip-path: inset(-1rem -1rem -1rem -1rem); } }
+
+.kule-muhur {
+  display: grid;
+  place-items: center;
+  width: 5.25rem;
+  height: 5.25rem;
+  border: 2px dashed rgb(102 85 63 / 0.5);
+  border-radius: 999px;
+  color: rgb(102 85 63 / 0.6);
+}
+.kule-muhur[data-basili="true"] { border: 3px double var(--color-wine); color: var(--color-wine); background: rgb(152 50 31 / 0.07); rotate: -9deg; animation: kule-muhur 380ms cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+.kule-muhur[data-basili="true"][data-egim="1"] { rotate: 7deg; }
+.kule-muhur[data-basili="true"][data-egim="2"] { rotate: -3deg; }
+@keyframes kule-muhur { from { opacity: 0; transform: scale(1.5); } }
+
+/* Sahnedeki nesnenin etiketi; konumu her karede sahne yazar. */
+.kule-nesne { position: absolute; z-index: 2; top: 0; left: 0; opacity: 0; pointer-events: none; transition: opacity 160ms; will-change: transform; }
+.kule-nesne[data-acik="true"] { opacity: 1; }
+.kule-nesne > span { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 0.6rem; translate: -50% 0; padding: 0.55rem 1.1rem; border-radius: 999px; font-size: 0.92rem; font-weight: 600; white-space: nowrap; background: rgb(11 16 26 / 0.8); }
+.kule-nesne kbd { padding: 0 0.42rem; border: 1px solid rgb(214 182 120 / 0.6); border-radius: 0.3rem; color: var(--kule-altin); font: inherit; font-size: 0.78rem; }
+
+.kule-ipuclari { position: absolute; z-index: 3; top: calc(var(--kule-kenar) + 4rem); left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 2rem); padding: 0.55rem 1.2rem; border-radius: 999px; font-size: 0.92rem; font-weight: 500; text-align: center; opacity: 0; visibility: hidden; transition: opacity 700ms, visibility 700ms; pointer-events: none; }
+.kule-ipuclari[data-acik="true"] { opacity: 1; visibility: visible; }
+
+.kule-radar { position: absolute; z-index: 3; right: var(--kule-sag); bottom: calc(var(--kule-kenar) + 7.6rem); width: 11.5rem; aspect-ratio: 1; border: 1px solid rgb(214 182 120 / 0.5); border-radius: 999px; background: rgb(8 12 21 / 0.86); overflow: hidden; cursor: pointer; transition: right 320ms; }
+.kule-radar svg { display: block; width: 100%; height: 100%; }
+.kule-radar-zemin { fill: #2b241f; stroke: rgb(170 196 226 / 0.55); stroke-width: 0.12; }
+.kule-radar-cekirdek { fill: #0b1019; }
+.kule-radar-raf { fill: #a06a35; }
+.kule-radar-esya { fill: rgb(242 236 224 / 0.26); }
+.kule-radar-simge circle { fill: #151b27; }
+.kule-radar-simge { color: #d9d3c6; }
+.kule-radar-tema circle { fill: #d6b678; }
+.kule-radar-tema { color: #1a130a; }
+.kule-radar-okur { fill: #fff; stroke: #0b101a; stroke-width: 0.14; }
+
+.kule-kol { position: absolute; z-index: 3; bottom: calc(var(--kule-kenar) + 13rem); left: calc(var(--kule-kenar) + 0.25rem); display: none; place-items: center; width: 7rem; height: 7rem; border-radius: 999px; touch-action: none; user-select: none; }
+.kule-kol > span { width: 3rem; height: 3rem; border-radius: 999px; background: rgb(242 236 224 / 0.85); box-shadow: 0 4px 14px rgb(0 0 0 / 0.4); pointer-events: none; }
+@media (pointer: coarse) {
+  .kule-kol { display: grid; }
+}
+@media (width < 48rem) {
+  .kule-radar { width: 7.75rem; bottom: calc(var(--kule-kenar) + 13rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kule-paket-acildi, .kule-muhur { animation: none !important; }
+}
+
+.kule-olcer { position: absolute; z-index: 6; top: 0; left: 0; padding: 0.2rem 0.6rem; background: rgb(0 0 0 / 0.75); color: #b8f5c0; font: 600 12px/1.6 ui-monospace, monospace; pointer-events: none; }
