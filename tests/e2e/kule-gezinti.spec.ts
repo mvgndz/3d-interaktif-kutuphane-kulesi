@@ -73,6 +73,32 @@ test("yürür: tuşla, zemine ve radara tıklayarak; sabit bakışa ve kuleye d�
   expect(errors).toEqual([]);
 });
 
+test("alt şeritteki düğmeler hiçbir genişlikte üst üste binmez", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Dar ekranda satırlar zaten alt alta dizilir.");
+  await openFloor(page, 3);
+  /** Görünen düğmelerden birbirine veya radara değenler ile ekrandan taşanlar. */
+  const clashes = () => page.evaluate(() => {
+    const items = [...document.querySelectorAll<HTMLElement>(".kule-alt button, .kule-alt [role=status], .kule-radar, .kule-yan")].filter((element) => element.offsetParent !== null || element.matches(".kule-radar, .kule-yan"));
+    const boxes = items.map((element) => ({ name: element.textContent.slice(0, 24) || element.className.toString(), box: element.getBoundingClientRect() }));
+    return boxes.flatMap(({ name, box }, i) => [
+      ...(box.left < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1 ? [`${name} taşıyor`] : []),
+      ...boxes.slice(i + 1).filter(({ box: other }) => box.left < other.right - 1 && other.left < box.right - 1 && box.top < other.bottom - 1 && other.top < box.bottom - 1).map((other) => `${name} × ${other.name}`),
+    ]);
+  });
+  const check = async (state: string) => {
+    for (const width of [768, 820, 900, 1000, 1024, 1180, 1280]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect.poll(clashes, { message: `${state}, ${width} piksel`, timeout: 15_000 }).toEqual([]);
+    }
+  };
+  await check("sabit bakış");
+  await tower(page).getByRole("button", { name: "Kitaplar" }).click();
+  await check("panel açık");
+  await page.keyboard.press("Escape");
+  await startWalking(page);
+  await check("yürüyüş");
+});
+
 test("dokunmatik kol yürütür, yan panel açılınca kalkar", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Kol yalnızca dokunmatik ekranda çizilir.");
   await openFloor(page, 3);

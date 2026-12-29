@@ -31,6 +31,9 @@ type Props = {
 
 const item = "flex min-h-10 items-center gap-2 rounded-full px-4 text-[0.92rem] font-medium whitespace-nowrap transition-colors hover:bg-white/8 aria-expanded:text-(--kule-altin) disabled:opacity-50";
 const icon = "size-4.5";
+/** Tablet genişliğinde sağdaki şeride yer açar. */
+const compact = "md:max-lg:px-3";
+const roomyIcon = "size-4.5 md:max-lg:hidden";
 
 /** Kat içi arayüz: nerede olduğunuz, nereye gidebileceğiniz, kattaki deneyimler ve çıkış. */
 export function InteriorHud({ floor, view, zone, isWalking, panel, isMoving, onView, onWalk, onHelp, onPanel, onExperience, onLeave }: Props) {
@@ -39,7 +42,7 @@ export function InteriorHud({ floor, view, zone, isWalking, panel, isMoving, onV
   const toggle = (next: "books" | "guide") => onPanel(panel === next ? null : next);
   return (
     <div className="kule-alt pointer-events-none! flex flex-col gap-3 *:pointer-events-auto md:flex-row md:items-end md:justify-between">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 max-md:order-2">
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-3 max-md:order-2 md:max-lg:flex-col md:max-lg:items-start ${isChatOpen ? "md:flex-col md:items-start" : ""}`}>
         <button type="button" onClick={onLeave} className="kule-cam flex min-h-11 items-center gap-2.5 rounded-full px-5 font-medium hover:border-(--kule-altin)/60">
           <Undo2 aria-hidden className="size-4.5 text-(--kule-altin)" />Kuleye Dön
         </button>
@@ -62,8 +65,8 @@ export function InteriorHud({ floor, view, zone, isWalking, panel, isMoving, onV
             </div>
           )}
           <div className="kule-cam flex shrink-0 rounded-full p-1" hidden={isChatOpen}>
-            <button type="button" aria-expanded={panel === "books"} onClick={() => toggle("books")} className={item}><BookOpen aria-hidden className={icon} />Kitaplar</button>
-            <button type="button" aria-expanded={panel === "guide"} onClick={() => toggle("guide")} className={item}><Layers aria-hidden className={icon} />Katlar</button>
+            <button type="button" aria-expanded={panel === "books"} onClick={() => toggle("books")} className={`${item} ${compact}`}><BookOpen aria-hidden className={roomyIcon} />Kitaplar</button>
+            <button type="button" aria-expanded={panel === "guide"} onClick={() => toggle("guide")} className={`${item} ${compact}`}><Layers aria-hidden className={roomyIcon} />Katlar</button>
             {isWalking && <button type="button" aria-label="Yürüyüş ipuçları" onClick={onHelp} className="grid size-10 place-items-center rounded-full hover:bg-white/8"><CircleQuestionMark aria-hidden className={icon} /></button>}
           </div>
         </div>
