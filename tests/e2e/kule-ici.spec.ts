@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { collectErrors, expectAccessible, expectNoSidewaysScroll } from "../support/e2e-helpers";
 
-/** Yazılımla çizilen test tarayıcısında bir uçuş onlarca saniye sürebilir. */
-const FLIGHT = { timeout: 90_000 };
+/** Yazılımla çizilen test tarayıcısında bir uçuş, makineye göre dakikalar sürebilir. */
+const FLIGHT = { timeout: 240_000 };
 
 test.use({ deviceScaleFactor: 1 });
 test.beforeEach(async ({ page, isMobile }) => {
@@ -21,7 +21,7 @@ const box = async (page: Page, selector: string) => (await page.locator(selector
 const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
 
 test("camdan içeri uçar, adres katı taşır, geri tuşu kuleye döndürür", async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(600_000);
   const errors = collectErrors(page);
   await openTower(page);
   await tower(page).getByRole("button", { name: "İçeri Gir" }).click();
@@ -43,7 +43,7 @@ test.describe("hareket azaltma açıkken", () => {
   test.use({ contextOptions: { reducedMotion: "reduce" } });
 
   test("doğrudan bağlantı kata açılır; bakış ve kat değişir, tek geri adım çıkarır", async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(600_000);
     const errors = collectErrors(page);
     await openTower(page, "/?kat=2");
     await expectPhase(page, "inside");
@@ -80,7 +80,7 @@ test.describe("hareket azaltma açıkken", () => {
 
   test("danışman paneli kule arayüzünün üstüne binmez", async ({ page, isMobile }) => {
     test.skip(isMobile, "Dar ekranda danışman tam ekran açılır.");
-    test.slow();
+    test.setTimeout(600_000);
     await openTower(page, "/?kat=1");
     await expectPhase(page, "inside");
     await tower(page).getByRole("button", { name: "Kitaplar" }).click();

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { collectErrors, expectAccessible, expectNoSidewaysScroll } from "../support/e2e-helpers";
 
-const SLOW = { timeout: 90_000 };
+/** Yazılımla çizilen test tarayıcısında kat, makineye göre dakikalar içinde açılabilir. */
+const SLOW = { timeout: 240_000 };
 
 test.use({ deviceScaleFactor: 1, contextOptions: { reducedMotion: "reduce" } });
 test.beforeEach(async ({ page, isMobile }) => {
@@ -10,7 +11,7 @@ test.beforeEach(async ({ page, isMobile }) => {
 
 const tower = (page: Page) => page.getByRole("region", { name: "3D kütüphane kulesi" });
 async function openFloor(page: Page, level: number) {
-  test.setTimeout(240_000);
+  test.setTimeout(600_000);
   await page.context().addCookies([{ name: "ms_vitrin", value: "kule", url: "http://localhost:3100" }]);
   await page.goto(`/?kat=${level}`);
   await expect(tower(page)).toHaveAttribute("data-evre", "inside", SLOW);
