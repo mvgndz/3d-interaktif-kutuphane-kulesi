@@ -33,26 +33,40 @@ test("yürür: tuşla, zemine ve radara tıklayarak; sabit bakışa ve kuleye d�
   await startWalking(page);
   await expect(page.getByText("WASD: Yürü")).toBeVisible();
   await expectAccessible(page);
-  const start = (await position(page))!;
-  await page.keyboard.down("KeyW");
-  await expect.poll(() => moved(page, start), SLOW).toBeGreaterThan(0.4);
-  await page.keyboard.up("KeyW");
-  await expect(page.getByText("WASD: Yürü")).toBeHidden();
-  await tower(page).getByRole("button", { name: "Yürüyüş ipuçları" }).click();
-  await expect(page.getByText("WASD: Yürü")).toBeVisible();
+  const views = tower(page).getByRole("group", { name: "Bakış noktaları" });
 
+  // Başlangıç bakışında bu nokta boş zemindir: tıklayınca yürünür, odak kulenin dışına düşse de Esc sabit bakışa döndürür.
+  const start = (await position(page))!;
+  await page.mouse.click(500, 520);
+  await expect.poll(() => moved(page, start), SLOW).toBeGreaterThan(0.2);
+  await expect(page.getByText("WASD: Yürü")).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement!.contains(document.querySelector(".kule")))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(views).toBeVisible();
+  await expect(tower(page)).toHaveAttribute("data-evre", "inside", SLOW);
+
+  await startWalking(page);
   const second = (await position(page))!;
-  const radar = (await page.locator(".kule-radar").boundingBox())!;
-  await page.mouse.click(radar.x + radar.width * 0.5, radar.y + radar.height * 0.93);
-  await expect.poll(() => moved(page, second), SLOW).toBeGreaterThan(1.5);
+  await page.keyboard.down("KeyW");
+  await expect.poll(() => moved(page, second), SLOW).toBeGreaterThan(0.4);
+  await page.keyboard.up("KeyW");
+  await tower(page).getByRole("button", { name: "Yürüyüş ipuçları" }).click();
+  await tower(page).getByRole("button", { name: "Yürüyüş ipuçları" }).click();
 
   const third = (await position(page))!;
-  await page.keyboard.press("KeyS");
-  await page.mouse.click(420, 520);
-  await expect.poll(() => moved(page, third), SLOW).toBeGreaterThan(0.2);
+  const radar = (await page.locator(".kule-radar").boundingBox())!;
+  await page.mouse.click(radar.x + radar.width * 0.5, radar.y + radar.height * 0.93);
+  await expect.poll(() => moved(page, third), SLOW).toBeGreaterThan(1.5);
 
+  // Panel açıkken ilk Esc paneli kapatır, okur yürümeyi sürdürür; ikincisi sabit bakışa döner.
+  await tower(page).getByRole("button", { name: "Sürpriz kitap" }).click();
+  const panel = tower(page).getByRole("region", { name: "Kapağa değil, hikâyeye âşık ol" });
+  await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(tower(page).getByRole("group", { name: "Bakış noktaları" })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(views).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(views).toBeVisible();
   await expect(tower(page)).toHaveAttribute("data-evre", "inside", SLOW);
   await tower(page).getByRole("button", { name: "Kuleye Dön" }).click();
   await expect(page).toHaveURL(/3100\/$/);

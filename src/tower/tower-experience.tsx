@@ -123,10 +123,12 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
     if (isSupported === false) saveMode("klasik", "device");
   }, [isSupported]);
 
+  /** Odak kulenin içinde değil, onu saran öğede mi? */
+  const isAround = (node: Node) => node !== root.current && node.contains(root.current);
   // Kattan çıkınca basılan düğme ekrandan kalkar; klavye odağı sayfanın başına düşmesin.
   const previousLevel = useRef(level);
   useEffect(() => {
-    if (previousLevel.current !== null && level === null && document.activeElement === document.body) enterButton.current?.focus({ preventScroll: true });
+    if (previousLevel.current !== null && level === null && document.activeElement && isAround(document.activeElement)) enterButton.current?.focus({ preventScroll: true });
     previousLevel.current = level;
   }, [level]);
 
@@ -201,13 +203,13 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") goBack();
   };
-  // Tuvale tıklayınca veya basılan düğme kilitlenince odak gövdeye düşer; Esc orada da çalışır.
-  const goBackFromBody = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.key === "Escape" && event.target === document.body) goBack();
+  // Tuvale tıklayınca veya basılan düğme kilitlenince odak kuleyi saran öğeye (main, body) düşer; Esc orada da çalışır.
+  const goBackFromPage = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key === "Escape" && event.target instanceof Node && isAround(event.target)) goBack();
   });
   useEffect(() => {
-    window.addEventListener("keydown", goBackFromBody);
-    return () => window.removeEventListener("keydown", goBackFromBody);
+    window.addEventListener("keydown", goBackFromPage);
+    return () => window.removeEventListener("keydown", goBackFromPage);
   }, []);
 
   const floorAt = (number: number | null) => floors.find((floor) => floor.level === number) ?? null;
