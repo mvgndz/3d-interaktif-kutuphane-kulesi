@@ -3,7 +3,7 @@ import type { TowerProfile } from "../tower/profile";
 import type { Collider, Point } from "./colliders";
 import { ROOF_DESIGN } from "./design";
 import { deg, type FloorFrame } from "./frame";
-import { EYE_HEIGHT, findPortal, headingOf, PARCEL_TABLE, range, ROOF_LABELS, type FloorPlan, type Hotspot, type Placement, type Room, type RoomId, type ViewId, type Waypoint } from "./plan";
+import { EYE_HEIGHT, findPortal, headingOf, PARCEL_TABLE, pedestalFacing, range, ROOF_LABELS, tableAnchors, type BookAnchor, type FloorPlan, type Hotspot, type Placement, type Room, type RoomId, type ViewId, type Waypoint } from "./plan";
 
 /** Köşkün yarıçapı, net yüksekliği ve şömineli çekirdeği. */
 export const PAVILION = { radius: 4.75, height: 3.1, core: 1.28 };
@@ -41,7 +41,10 @@ export function createRoofPlan(profile: TowerProfile): FloorPlan {
   const daybed = { ...range(frame, 220, 258), radius: 3.86, depth: 0.86 };
   const curtains = { left: range(frame, 207, 218), right: range(frame, 262, 273), ...range(frame, 207, 273) };
   const bar = { ...range(frame, 284, 316), outer: narrow(284, 316) + 0.02, inner: narrow(284, 316) - 0.5 };
-  const pedestals = [226, 240, 254].map((phi) => ({ ...place(phi, 2.3), height: 1.06 }));
+  const pedestals = [226, 240, 254].map((phi) => {
+    const at = place(phi, 2.3);
+    return { ...at, height: 1.06, facing: pedestalFacing(at.theta, design) };
+  });
   const telescope = place(16, along(16) - 0.55);
   const console = place(196, 2.25);
   const parcels = place(163, 3.25);
@@ -91,7 +94,7 @@ export function createRoofPlan(profile: TowerProfile): FloorPlan {
     level, design, frame, colliders, shelfBays: [], nook: null, theme: "literature", pavilion: PAVILION.radius,
     wall: { stone: range(frame, 140, 146), lift: range(frame, 166, 194), onyx: range(frame, -60, 60) },
     portal: findPortal(profile, frame, design),
-    anchors: pedestals.map((item, i) => ({ id: `kaide-${i + 1}`, kind: "pedestal", zone: "loca", position: { x: item.x, y: y + item.height + 0.05, z: item.z }, yaw: Math.PI / 2 - item.theta, width: 0.3, height: 0.45 })),
+    anchors: [...tableAnchors(tables[0], y), ...pedestals.map((item, i): BookAnchor => ({ id: `kaide-${i + 1}`, kind: "pedestal", zone: "loca", position: { x: item.x, y: y + item.height + 0.05, z: item.z }, yaw: Math.PI / 2 - item.facing, width: 0.3, height: 0.45 }))],
     zones: ([["salon", -70, 80], ["galeri", 80, 158], ["rehber", 158, 205], ["loca", 205, 276], ["bar", 276, 290]] as const).map(([id, from, to]) => ({ id, label: ROOF_LABELS[id], ...range(frame, from, to) })),
     surfaces: [
       { type: "carpet", shape: "circle", ...frame.at(deg(112), 3.1), radius: 1.5 },

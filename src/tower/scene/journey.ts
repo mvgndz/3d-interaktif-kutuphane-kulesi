@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { enterFlight, Flight, leaveFlight, strollFlight, switchFlight } from "../controls/flight";
 import { LookRig } from "../controls/look-rig";
-import { ModelRig } from "../controls/model-rig";
+import { ModelRig, type BookView } from "../controls/model-rig";
 import { OrbitRig } from "../controls/orbit-rig";
 import { copyPose, createPose, type CameraPose, type ViewInsets } from "../controls/pose";
 import { outsideRoute } from "../controls/routes";
@@ -14,7 +14,9 @@ import type { TowerProfile } from "./tower/profile";
  * Okurun bulunduğu yer. `frame` yoksa kat numarası içeride olduğunu gösterir; "model" aynı katın dışarıdan
  * görünen kesiti, "street" meydandaki duruşlardır.
  */
-export type Place = { level: number | null; view: ViewId; /** Okur sabit bakışta değil, yürüyor. */ walking?: boolean; frame?: "model" | "street"; stop?: StopId };
+export type Place = { level: number | null; view: ViewId; /** Okur sabit bakışta değil, yürüyor. */ walking?: boolean; frame?: "model" | "street"; stop?: StopId; /** Rafta gösterilecek kitap; yerini sahne bulur. */ book?: string };
+/** Kitabın başında duruş; kesitte kamera yaklaşır, içeride okur rafın önüne gider. */
+export type BookStand = BookView & { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; fov: number };
 /** Arayüzün bilmesi gereken an. */
 export type Phase = "outside" | "moving" | "inside" | "model" | "street";
 type Seat = "orbit" | "look" | "walk" | "model" | "street";
@@ -50,6 +52,8 @@ export class Journey {
   /** Oda görünümünden doğrudan yürümeye inişte kameranın yeri. */
   private arrival: CameraPose | null = null;
   private wasStarted = false;
+  /** Sabit bakışta önünde durulan kitap. */
+  private stand: BookStand | null = null;
 
   constructor(private readonly profile: TowerProfile, private readonly plans: readonly FloorPlan[], private readonly isReady: (level: number) => boolean) {
     this.orbit = new OrbitRig(profile);
@@ -82,6 +86,7 @@ export class Journey {
   }
 
   private viewOf({ level, view }: Place) {
+    if (this.stand) return this.stand;
     const plan = this.planOf(level!);
     return plan.waypoints.find((point) => point.id === view) ?? plan.waypoints[0]!;
   }
@@ -91,6 +96,7 @@ export class Journey {
     const isIndoors = next.level !== null && next.frame === undefined;
     if (previous.level === next.level && previous.frame === next.frame && previous.stop === next.stop && (!isIndoors || (previous.view === next.view && Boolean(previous.walking) === Boolean(next.walking)))) return;
     this.place = next;
+    this.stand = null;
     if (this.arrival && next.walking) {
       copyPose(this.arrival, this.pose);
       this.arrival = null;
@@ -118,6 +124,24 @@ export class Journey {
     this.veil = 0;
     this.departed = this.inside ?? this.departed;
     this.flight = this.plot(next);
+    this.phase = "moving";
+  }
+
+  /** Bulunulan katta bir kitaba gider; null kattaki olağan bakışa döner. Kat değişmez. */
+  showBook(stand: BookStand | null) {
+    if (this.phase === "model") {
+      this.model.setFocus(stand);
+      return;
+    }
+    if (this.phase !== "inside" || this.place.walking || this.stand?.id === stand?.id) return;
+    this.stand = stand;
+    if (this.reducedMotion) {
+      this.jump = { clock: 0, hasLanded: false };
+      this.phase = "moving";
+      return;
+    }
+    const to = this.look.poseFor(this.viewOf(this.place), createPose());
+    this.flight = strollFlight(this.planOf(this.place.level!), this.pose, to);
     this.phase = "moving";
   }
 

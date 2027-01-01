@@ -6,7 +6,7 @@ import type { FloorDesign } from "./design";
 import type { KitMaterial } from "./kit";
 import type { RoomUniforms } from "./lighting";
 
-export type RoomMaterials = Record<KitMaterial | "books" | "linen" | "glass", Material> & {
+export type RoomMaterials = Record<KitMaterial | "books" | "covers" | "linen" | "glass", Material> & {
   /** Katın kendi yansıma haritası hazır olunca bütün malzemelere birden bağlanır. */
   setEnvironment: (texture: Texture) => void;
   setSign: (texture: Texture) => void;
@@ -54,6 +54,7 @@ export function createRoomMaterials(library: TextureLibrary, design: FloorDesign
     matte: surface("plain", { color: "#ffffff", roughness: 0.62, metalness: 0.05 }),
     leaf: surface("plain", { color: "#ffffff", roughness: 0.5, metalness: 0, side: DoubleSide }),
     books: surface("book", { color: "#ffffff", vertexColors: false, roughness: 0.74, metalness: 0, envMapIntensity: 0.5 }),
+    covers: surface("cover", { color: "#ffffff", vertexColors: false, roughness: 0.56, metalness: 0, envMapIntensity: 0.45 }),
     onyx: surface("onyx", { color: "#8a5a2a", roughness: 0.16, metalness: 0, envMapIntensity: 0.55 }),
     cap: surface("cap", { color: new Color("#252320").multiplyScalar(2.1), roughness: 0.82, metalness: 0, envMapIntensity: 0.5 }),
     light, sign, art, glass,

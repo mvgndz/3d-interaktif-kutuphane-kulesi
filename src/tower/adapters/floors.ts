@@ -6,6 +6,9 @@ import type { CategoryNode } from "@/modules/catalog/queries";
 export const MIN_FLOORS = 4;
 export const MAX_FLOORS = 6;
 
+/** Kategori taşımayan katların gösterdiği koleksiyon. */
+export type CollectionKey = "bestsellers" | "featured" | "arrivals" | "onSale";
+
 type Section = { id: string; name: string; slug: string };
 
 /** Bir kata düşen gerçek kategoriler. Lobi ve koleksiyon katları burada yer almaz. */
@@ -31,6 +34,8 @@ export type TowerFloor = {
   books: BookCard[];
   /** Kattaki üst kategoriler; lobide ve koleksiyon katlarında boştur. */
   categoryIds: string[];
+  /** Kategori yerine koleksiyon taşıyan katlarda. */
+  collection?: CollectionKey;
   /** Yayındaki kitapların en düşük ve en yüksek fiyatı (kuruş). */
   priceRange: { min: number; max: number } | null;
   /** Kulenin açık tacı; kategori değil, gerçek bir koleksiyon taşır. */

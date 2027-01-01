@@ -1,4 +1,5 @@
 import { AdditiveBlending, DirectionalLight, Group, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PMREMGenerator, RingGeometry, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from "three";
+import { Bookcase, type Viewport } from "../books/bookcase";
 import { DragInput } from "../controls/drag-input";
 import { applyPose, createPose, type CameraPose, type ViewInsets } from "../controls/pose";
 import type { SnapshotStudio } from "../snapshots/studio";
@@ -9,6 +10,7 @@ import type { Point } from "./interior/colliders";
 import { Interiors } from "./interior/interiors";
 import { ladderCollider, LADDER_TRAVEL, zoneAt, type Hotspot, type HotspotId, type SurfaceType, type ZoneId } from "./interior/plan";
 import { Journey, type Phase, type Place } from "./journey";
+import type { Pick } from "../books/book-display";
 import { dayPartOf, towerClock } from "../time/clock";
 import { createDaylight, sampleDaylight } from "../time/daylight";
 import { closeInterior, Cutaway } from "./cutaway";
@@ -33,9 +35,16 @@ export type InsideListener = {
   onWalked: () => void;
   /** Kesit tam açıldığında kat numarası, kapanmaya başlayınca null. */
   onOpen: (level: number | null) => void;
+  /** Öne çekilen kitap: imlecin altındaki ya da "Rafta Göster" ile gösterilen. */
+  onBook: (id: string | null) => void;
+  onBookOpen: (id: string) => void;
 };
 /** Etkileşim tuşunun ve etiketin menzili (m). */
 const REACH = 2.7;
+/** İçerideyken kitap seçilebilen en uzak mesafe (m); kesitte sınırı kitabın ekrandaki boyu koyar. */
+const BOOK_REACH = 6.5;
+/** Merdivenin yarı genişliği, parmak payıyla (m). */
+const LADDER_HALF = 0.28;
 
 /** Hazırlık işine kare başına ayrılan süre (ms). */
 const BUDGET = { idle: 4, moving: 5 };
@@ -60,6 +69,11 @@ export class TowerWorld {
   readonly input = new DragInput();
   /** Zeminde iki halka: üzerine gelinen nesnenin altında ve gidilen yerde. */
   readonly viewer: RoomViewer;
+  readonly bookcase: Bookcase;
+  private book: string | null = null;
+  /** Gösterilmesi istenen ve en son gösterilen kitap. */
+  private wantedBook: string | null = null;
+  private shownBook: string | null = null;
   private readonly cut: Cutaway;
   private openLevel: number | null = null;
   private pins: readonly (HTMLElement | null)[] = [];
@@ -71,6 +85,7 @@ export class TowerWorld {
   private readonly mark = createRing(0.62, 1);
   private inside: InsideListener | null = null;
   private pointer: Vector2 | null = null;
+  private aimed: ReturnType<TowerWorld["aim"]> | null = null;
   private hotspot: HotspotId | null = null;
   private zone: ZoneId | null = null;
   private hasWalked = false;
@@ -92,7 +107,7 @@ export class TowerWorld {
   private readonly edge = new Vector3();
   private readonly lastPosition = new Vector3();
   private readonly reveal: number[];
-  private size = { width: 1, height: 1, pixelScale: 900 };
+  private size: Viewport & { pixelScale: number } = { width: 1, height: 1, left: 0, top: 0, pixelScale: 900 };
   private highlight: Highlight = { hovered: null, selected: null };
   private pointerAngle: number | null = null;
   private tag: HTMLElement | null = null;
@@ -107,6 +122,7 @@ export class TowerWorld {
     this.skyline = createSkyline(this.uniforms, this.tower.profile.floorCount, this.tower.profile.roofY);
     this.interiors = new Interiors(this.tower.profile, this.tower.plans, contents, this.library, this.uniforms);
     this.viewer = new RoomViewer(this.group);
+    this.bookcase = new Bookcase(camera, (level) => this.interiors.get(level));
     this.cut = new Cutaway(this.tower.profile);
     this.journey = new Journey(this.tower.profile, this.tower.plans, (level) => this.interiors.get(level) !== null);
     this.reveal = Array.from({ length: contents.length + 1 }, () => 0);
@@ -125,8 +141,10 @@ export class TowerWorld {
     scene.environment = environment.texture;
     const disconnect = this.interiors.connect({ renderer, camera: this.camera, generator, environment: environment.texture, parent: this.group });
     const release = this.studio.connect(renderer, scene, this.interiors.samples);
+    const closeBookcase = this.bookcase.connect(renderer);
     return () => {
       this.viewer.close();
+      closeBookcase();
       release();
       disconnect();
       scene.environment = null;
@@ -139,8 +157,8 @@ export class TowerWorld {
     };
   }
 
-  setViewport(width: number, height: number, pixelRatio: number, insets: ViewInsets) {
-    this.size = { width, height, pixelScale: height * pixelRatio };
+  setViewport({ width, height, left, top }: Viewport, pixelRatio: number, insets: ViewInsets) {
+    this.size = { width, height, left, top, pixelScale: height * pixelRatio };
     this.journey.setViewport(width, height, insets);
     this.skyline.setPixelScale(this.size.pixelScale / 900);
   }
@@ -165,7 +183,30 @@ export class TowerWorld {
 
   go(place: Place) {
     if (place.level !== null) this.interiors.prepare(place.level);
+    this.wantedBook = place.book ?? null;
+    const { place: old } = this.journey;
+    // Başka yere gidilince gösterilen kitap unutulur; varınca istenen kitap yeniden aranır.
+    if (old.level !== place.level || old.frame !== place.frame || old.view !== place.view || Boolean(old.walking) !== Boolean(place.walking)) this.forgetBook();
     this.journey.go(place);
+  }
+
+  private forgetBook() {
+    this.shownBook = null;
+    this.bookcase.highlight(0, null);
+  }
+
+  /** Kata varılınca ve raf dizilince istenen kitabın önüne gider. */
+  private updateShownBook() {
+    const { journey, wantedBook } = this;
+    if (wantedBook === this.shownBook || journey.phase === "moving" || this.viewer.active) return;
+    const { level, frame } = journey.place;
+    const isThere = level !== null && (frame === "model" ? journey.phase === "model" && this.cut.isOpen : journey.phase === "inside");
+    if (!isThere || (wantedBook !== null && !this.bookcase.isReady(level))) return;
+    this.shownBook = wantedBook;
+    const stand = wantedBook === null ? null : this.bookcase.standFor(level, wantedBook, this.plan!);
+    this.bookcase.highlight(level, stand && wantedBook);
+    if (!journey.isWalking) journey.showBook(stand);
+    else if (stand) this.walkTo(stand.position, stand.target);
   }
 
   /** Kesitteki veya meydandaki numaralar; ekrandaki yerleri her karede burada yazılır. */
@@ -276,6 +317,11 @@ export class TowerWorld {
     return this.journey.walk.input;
   }
 
+  /** Kitapları seçilebilen kat; 360° penceresinde de sürer. */
+  private get shelfPlan() {
+    return this.viewer.active ? this.tower.plans[this.viewer.active.level - 1]! : this.reachable;
+  }
+
   /** Nesnelerine dokunulabilen kat: içinde durulan ya da kesiti açık olan. */
   private get reachable() {
     if (this.viewer.active) return null;
@@ -295,15 +341,18 @@ export class TowerWorld {
 
   /** Tıklama: önce nesne, yürürken boş zemin. */
   click() {
-    if (!this.reachable || !this.pointer || this.input.isDragging) return;
-    const { spot, ground } = this.aim(this.pointer);
+    if (!this.shelfPlan || !this.pointer || this.input.wasDragged) return;
+    const { spot, book, ground } = this.aim(this.pointer);
     if (spot) this.activate(spot.id);
+    else if (book) this.inside?.onBookOpen(book.id);
     else if (ground && this.journey.isWalking) this.walkTo(ground);
   }
 
   /** `E` tuşu: karşıdaki en yakın nesne. */
   interact() {
-    if (this.hotspot && this.journey.isWalking) this.activate(this.hotspot);
+    if (!this.journey.isWalking) return;
+    if (this.hotspot) this.activate(this.hotspot);
+    else if (this.book) this.inside?.onBookOpen(this.book);
   }
 
   private activate(id: HotspotId) {
@@ -334,9 +383,12 @@ export class TowerWorld {
     this.inside?.onWalked();
   }
 
-  /** Bakış ışınının değdiği nesne ve zemin. Çekirdeğin arkasındaki şey seçilemez. */
-  private aim({ x, y }: Vector2): { spot: Hotspot | null; ground: Point | null } {
-    const plan = this.plan!;
+  /**
+   * Bakış ışınının değdiği nesne, kitap ve zemin. Çekirdeğin arkasındaki şey seçilemez. Tematik köşe ile sürpriz
+   * masası her zaman kitaptan önce gelir; merdiven ve kat rehberi yalnızca kitabın önündeyse.
+   */
+  private aim({ x, y }: Vector2): { spot: Hotspot | null; book: Pick | null; ground: Point | null } {
+    const plan = this.shelfPlan!;
     const eye = this.camera.position;
     const ray = this.ray.set(x, y, 0.5).unproject(this.camera).sub(eye).normalize();
     const flat = ray.x ** 2 + ray.z ** 2;
@@ -348,15 +400,21 @@ export class TowerWorld {
     if (isModel && eye.y + ray.y * wall > plan.frame.y + SECTION_HEIGHT) wall = Infinity;
     let spot: Hotspot | null = null;
     let nearest = Math.min(wall, isModel ? 200 : 9);
-    for (const item of this.hotspotsOf(plan)) {
+    for (const item of this.viewer.active ? [] : this.hotspotsOf(plan)) {
       const [dx, dy, dz] = [item.position.x - eye.x, item.position.y - eye.y, item.position.z - eye.z];
       const along = dx * ray.x + dy * ray.y + dz * ray.z;
-      if (along <= 0 || along > nearest || dx ** 2 + dy ** 2 + dz ** 2 - along ** 2 > item.radius ** 2) continue;
+      if (along <= 0 || along > nearest) continue;
+      const off = { x: dx - along * ray.x, y: dy - along * ray.y, z: dz - along * ray.z };
+      // Merdiven ince ve yüksektir; yanındaki kitapları örtmez.
+      const isOver = item.id === "merdiven" ? Math.hypot(off.x, off.z) < LADDER_HALF && Math.abs(off.y) < 1.3 : Math.hypot(off.x, off.y, off.z) < item.radius;
+      if (!isOver) continue;
       nearest = along;
       spot = item;
     }
     const drop = ray.y < -0.02 ? (plan.frame.y - eye.y) / ray.y : Infinity;
-    return { spot, ground: drop < Math.min(wall, 14) ? { x: eye.x + ray.x * drop, z: eye.z + ray.z * drop } : null };
+    const isThemed = (spot as Hotspot | null)?.id === "tema" || (spot as Hotspot | null)?.id === "surpriz";
+    const book = isThemed ? null : this.bookcase.aim(plan.level, ray, this.size.height, Math.min(wall, isModel ? 200 : BOOK_REACH, spot ? nearest : Infinity));
+    return { spot: book ? null : spot, book, ground: drop < Math.min(wall, 14) ? { x: eye.x + ray.x * drop, z: eye.z + ray.z * drop } : null };
   }
 
   /** Merdiven rayda kaydıkça tıklanan yeri de kayar. */
@@ -373,9 +431,13 @@ export class TowerWorld {
     const { journey } = this;
     const plan = this.reachable;
     let spot: Hotspot | null = null;
+    // Kitap ve nesne seçimi iki karede bir yapılır; etiket her karede yerine oturur.
+    if (this.frames % 2 === 0) this.aimed = this.shelfPlan && this.pointer && !this.input.isDragging ? this.aim(this.pointer) : null;
+    if (!this.shelfPlan) this.aimed = null;
+    this.bookcase.hovered = this.aimed?.book ?? null;
     if (plan) {
-      if (this.pointer && !this.input.isDragging) spot = this.aim(this.pointer).spot;
-      if (!spot && journey.isWalking) {
+      spot = this.aimed?.spot ?? null;
+      if (!spot && !this.aimed?.book && journey.isWalking) {
         const { x, z } = journey.walk.position;
         const [sin, cos] = [Math.sin(journey.walk.heading), Math.cos(journey.walk.heading)];
         let least = REACH;
@@ -388,6 +450,11 @@ export class TowerWorld {
       if (journey.isWalking && Math.hypot(this.walkInput.forward, this.walkInput.side) > 0.05) this.markWalked();
       const zone = zoneAt(plan, journey.walk.position);
       if (journey.isWalking && zone !== this.zone) { this.zone = zone; this.inside?.onZone(zone); }
+    }
+    const book = this.shelfPlan && !spot ? (this.bookcase.held?.id ?? null) : null;
+    if (book !== this.book) {
+      this.book = book;
+      this.inside?.onBook(book);
     }
     if (!journey.isWalking) this.zone = null;
     if ((spot?.id ?? null) !== this.hotspot) {
@@ -471,9 +538,11 @@ export class TowerWorld {
 
     this.updateCut(step);
     this.updateFloors(step);
+    this.updateShownBook();
     this.updateGlow(step);
     this.updateTag();
     this.updateInside(step);
+    this.bookcase.update(step, this.journey.place.frame === "street" ? null : this.journey.place.level, this.journey.reducedMotion, this.size);
     this.updatePins();
     if (this.wantsStopShots && journey.phase === "street" && (this.reveal[1] ?? 0) >= 1) this.shootStops();
     if (journey.phase !== "moving" && this.nextRoom === null) this.studio.run();

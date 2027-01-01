@@ -3,9 +3,11 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 
-const [FLOOR, VIEW] = ["kat", "gorunum"];
+const [FLOOR, VIEW, BOOK] = ["kat", "gorunum", "kitap"];
 /** Bu geçmiş kaydını kule mi ekledi? Eklediyse çıkarken geri gidilir, geçmişte fazladan adım kalmaz. */
 const MARK = "kuleGirisi";
+/** Okuma masası kendi geçmiş kaydını açtıysa: geri tuşu yalnızca masayı kapatır. */
+const DESK = "kuleMasasi";
 
 /** Adreste duran görünüm: dışarıda, bir katın içinde, kat kesitinde ya da meydanda. */
 export type TowerView = { scene: "hero" } | { scene: "inside" | "model"; level: number } | { scene: "street" };
@@ -28,10 +30,17 @@ export function parseView(params: Pick<URLSearchParams, "get">, floorCount: numb
   return { scene: view === "kesit" ? "model" : "inside", level };
 }
 
+/** `?kitap=dava`: okuma masasında açık kitabın kısa adı. */
+export const parseBook = (params: Pick<URLSearchParams, "get">): string | null => {
+  const slug = params.get(BOOK);
+  return slug && /^[a-z0-9-]{1,200}$/.test(slug) ? slug : null;
+};
+
 export function addressOf(view: TowerView, roofLevel: number | null, current = ""): string {
   const params = new URLSearchParams(current);
   params.delete(FLOOR);
   params.delete(VIEW);
+  params.delete(BOOK);
   if (view.scene === "street") params.set(VIEW, "giris");
   else if (view.scene === "model" && view.level === roofLevel) params.set(VIEW, "cati");
   else if (view.scene !== "hero") {
@@ -42,7 +51,14 @@ export function addressOf(view: TowerView, roofLevel: number | null, current = "
   return query ? `/?${query}` : "/";
 }
 
-const marked = () => Boolean((window.history.state as Record<string, unknown> | null)?.[MARK]);
+const marked = (key: string = MARK) => Boolean((window.history.state as Record<string, unknown> | null)?.[key]);
+
+/** Masanın geçmiş kaydı varsa önce ondan çıkar, sonra işi yapar. Böylece geçmişte fazladan adım birikmez. */
+function afterDesk(then: () => void) {
+  if (!marked(DESK)) return then();
+  window.addEventListener("popstate", () => then(), { once: true });
+  window.history.back();
+}
 
 /**
  * Bulunulan yer adreste durur: bağlantısı paylaşılabilir, tarayıcının geri tuşu kuleye döndürür. Kuleden ilk
@@ -54,21 +70,43 @@ export function useTowerAddress(floorCount: number, roofLevel: number | null) {
   const view = useMemo(() => parseView(params, floorCount, roofLevel), [params, floorCount, roofLevel]);
   const isHero = view.scene === "hero";
 
-  const go = useCallback((next: TowerView) => {
+  const book = useMemo(() => parseBook(params), [params]);
+
+  const go = useCallback((next: TowerView) => afterDesk(() => {
     const url = addressOf(next, roofLevel, window.location.search);
     if (isHero) window.history.pushState({ [MARK]: true }, "", url);
     else window.history.replaceState({ [MARK]: marked() }, "", url);
-  }, [isHero, roofLevel]);
+  }), [isHero, roofLevel]);
 
-  const leave = useCallback(() => {
+  const leave = useCallback(() => afterDesk(() => {
     if (marked()) window.history.back();
     else window.history.replaceState(null, "", addressOf(HERO, roofLevel, window.location.search));
-  }, [roofLevel]);
+  }), [roofLevel]);
+
+  /** Kitabı okuma masasına koyar. Masadan kitaba geçiş aynı kaydı değiştirir. */
+  const openBook = useCallback((slug: string) => {
+    const query = new URLSearchParams(window.location.search);
+    const isOpen = parseBook(query) !== null;
+    query.set(BOOK, slug);
+    const state = { [MARK]: marked(), [DESK]: !isOpen || marked(DESK) };
+    if (isOpen) window.history.replaceState(state, "", `/?${query}`);
+    else window.history.pushState(state, "", `/?${query}`);
+  }, []);
+
+  const closeBook = useCallback(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (parseBook(query) === null) return;
+    if (marked(DESK)) return window.history.back();
+    // Doğrudan bağlantıyla açılmış masa: geri gidilecek kayıt yoktur, adres sadeleşir.
+    query.delete(BOOK);
+    const text = query.toString();
+    window.history.replaceState({ [MARK]: marked() }, "", text ? `/?${text}` : "/");
+  }, []);
 
   /** Klasik görünüme geçerken: kule bilgisi adreste kalmaz. */
   const clear = useCallback(() => {
-    if (!isHero) window.history.replaceState(null, "", addressOf(HERO, roofLevel, window.location.search));
+    if (!isHero || parseBook(new URLSearchParams(window.location.search))) window.history.replaceState(null, "", addressOf(HERO, roofLevel, window.location.search));
   }, [isHero, roofLevel]);
 
-  return { view, go, leave, clear };
+  return { view, book, go, leave, clear, openBook, closeBook };
 }

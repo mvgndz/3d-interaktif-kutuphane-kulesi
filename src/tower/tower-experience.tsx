@@ -8,9 +8,11 @@ import { useToast } from "@/components/ui/toast";
 import { SITE } from "@/lib/site";
 import type { TowerFloor } from "./adapters/floors";
 import { hasChosenTower, saveMode } from "./adapters/storefront-mode";
-import type { TowerBook } from "./adapters/picks-logic";
+import type { DeskBook } from "./adapters/shelf-logic";
 import type { EffectName } from "./audio/config";
 import { useAmbience } from "./audio/use-ambience";
+import { useFavorites } from "./books/favorites";
+import { useShelf } from "./books/use-shelf";
 import type { ViewInsets } from "./controls/pose";
 import { BlindDate } from "./experiences/blind-date";
 import { LibraryPassport } from "./experiences/library-passport";
@@ -28,6 +30,8 @@ import { SnapshotStudio } from "./snapshots/studio";
 import { ROOF_THEME, THEMES, type ThemeId } from "./themes/registry";
 import { towerClock } from "./time/clock";
 import { ArrivalDock } from "./ui/arrival-dock";
+import { BookTag } from "./ui/book-tag";
+import { FavoritesPanel } from "./ui/favorites-panel";
 import { FloorCard } from "./ui/floor-card";
 import { FloorDropdown } from "./ui/floor-dropdown";
 import { FloorGuide } from "./ui/floor-guide";
@@ -36,6 +40,7 @@ import { FloorSelector } from "./ui/floor-selector";
 import { IconControls } from "./ui/icon-controls";
 import { InteriorHud, type InteriorPanel } from "./ui/interior-hud";
 import { ModelHud } from "./ui/model-hud";
+import { QuickSearch } from "./ui/quick-search";
 import { RoomModal360 } from "./ui/room-modal-360";
 import { RoomPins } from "./ui/room-pins";
 import { TimeSlider } from "./ui/time-slider";
@@ -95,6 +100,7 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   const tag = useRef<HTMLDivElement>(null);
   const veil = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLDivElement>(null);
+  const bookLabel = useRef<HTMLDivElement>(null);
   const enterButton = useRef<HTMLButtonElement>(null);
   const controlsRef = useRef<TowerControls | null>(null);
   const roomPin = useRef<HTMLButtonElement | null>(null);
@@ -104,7 +110,14 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   const [stop, setStop] = useState<StopId>("giris");
   const [panel, setPanelState] = useState<InteriorPanel>(null);
   const [isPassportOpen, setPassportOpen] = useState(false);
-  const [desk, setDesk] = useState<TowerBook | null>(null);
+  const [isFavoritesOpen, setFavoritesOpen] = useState(false);
+  const [isSearchOpen, setSearchOpen] = useState(false);
+  /** Masadaki kitabın eldeki bilgisi; hangi kitabın açık olduğunu adres söyler. */
+  const [deskSeed, setDeskSeed] = useState<DeskBook | null>(null);
+  /** Rafında gösterilen kitap. */
+  const [target, setTarget] = useState<{ level: number; id: string } | null>(null);
+  /** Öne çekilen kitap. */
+  const [bookId, setBookId] = useState<string | null>(null);
   const [isWalking, setWalking] = useState(false);
   const [zone, setZone] = useState<ZoneId | null>(null);
   const [hotspot, setHotspot] = useState<HotspotId | null>(null);
@@ -115,6 +128,7 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   const [phase, setPhase] = useState<Phase>("outside");
   const [isReady, setReady] = useState(false);
   const passport = usePassport();
+  const favorites = useFavorites();
   const isNarrow = useMedia("(width < 48rem)");
   const isMedium = useMedia("(width < 64rem)");
   const isCompact = useMedia("(width < 84rem)");
@@ -132,11 +146,13 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   const room = scene === "model" ? roomIndex : null;
   // Kesitten çıkınca pencere unutulur; tarayıcının ileri tuşu onu boş açmasın.
   if (scene !== "model" && roomIndex !== null) setRoom(null);
+  const desk = address.book;
+  const shownBook = target !== null && target.level === level ? target.id : undefined;
   const place = useMemo<Place>(() => {
     if (scene === "street") return { level: null, view: "salon", frame: "street", stop };
-    if (scene === "model") return { level, view: "salon", frame: "model" };
-    return { level, view: level === null ? "salon" : view, walking: level !== null && isWalking };
-  }, [scene, level, view, isWalking, stop]);
+    if (scene === "model") return { level, view: "salon", frame: "model", book: shownBook };
+    return { level, view: level === null ? "salon" : view, walking: level !== null && isWalking, book: shownBook };
+  }, [scene, level, view, isWalking, stop, shownBook]);
 
   // Raf plakaları ve asansör rehberi yalnızca veritabanındaki adları taşır. Kimlik, sayfa yenilense de aynı kalmalı.
   const names = JSON.stringify(floors.map(({ level: number, name, sections, theme, isRoof }) => ({ level: number, name, theme, isRoof, plaques: sections.map((section) => section.name) })));
@@ -146,6 +162,10 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
     return list.map(({ name, theme, isRoof, plaques }) => ({ theme, isRoof, plaques: plaques.length > 0 ? plaques : [name], directory }));
   }, [names]);
   const plan = useMemo(() => (level === null ? null : planFor(JSON.parse(names) as { level: number; theme: ThemeId; isRoof?: boolean }[], level)), [names, level]);
+
+  const plaques = useMemo(() => (level === null ? null : (contents[level - 1]?.plaques ?? null)), [contents, level]);
+  const shelf = useShelf(level, plaques);
+  const shelfBook = shelf?.books.find(({ id }) => id === bookId) ?? null;
 
   const stopTower = () => {
     saveMode("klasik", "device");
@@ -174,9 +194,36 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
 
   /** Aynı anda tek yan panel açıktır. */
   const setPanel = (next: InteriorPanel) => {
+    closePanels();
     setPanelState(next);
+    address.closeBook();
+  };
+  const closePanels = () => {
+    setPanelState(null);
     setPassportOpen(false);
-    setDesk(null);
+    setFavoritesOpen(false);
+  };
+  const openDesk = (book: DeskBook) => {
+    sound.effect("bookPull");
+    setDeskSeed(book);
+    address.openBook(book.slug);
+  };
+  const closeDesk = () => {
+    sound.effect("bookBack");
+    address.closeBook();
+  };
+  const openLibrary = (tab: "pasaport" | "favoriler" | null) => {
+    setPanel(null);
+    setPassportOpen(tab === "pasaport");
+    setFavoritesOpen(tab === "favoriler");
+  };
+  const noteFavorite = (isFavorite: boolean, title: string) => {
+    sound.effect("favorite");
+    toast({ message: isFavorite ? `“${title}” favorilerinize eklendi.` : `“${title}” favorilerden çıkarıldı.`, tone: "success" });
+  };
+  const openSearch = () => {
+    chat.close();
+    setSearchOpen(true);
   };
   const announceStamp = (id: StampId) => {
     sound.effect("stamp");
@@ -200,6 +247,7 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
     }
   };
   const walk = (next: boolean) => {
+    setTarget(null);
     setZone(null);
     setHintOpen(true);
     if (next) setPanel(null);
@@ -212,7 +260,24 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
     sound.begin();
     setHovered(null);
     setRoom(null);
-    setPanel(null);
+    setTarget(null);
+    setSearchOpen(false);
+    // Okuma masası adresle birlikte kapanır: bütün geçişler `kitap` bilgisini siler.
+    closePanels();
+  };
+  /** Kitabı kendi katında, durduğu rafta gösterir. İçerideki okur içeride kalır; dışarıdaki için kesit açılır. */
+  const showOnShelf = (book: DeskBook & { level: number | null }) => {
+    if (book.level === null) return openDesk(book);
+    sound.effect(scene === "model" ? "glide" : "cutOpen");
+    settle();
+    setTarget({ level: book.level, id: book.id });
+    if (scene === "inside") {
+      setView("salon");
+      address.go({ scene: "inside", level: book.level });
+    } else {
+      setWalking(false);
+      address.go({ scene: "model", level: book.level });
+    }
   };
   /** Katın içine uçar. Yürürken kat değiştiren okur yeni katta da yürür. */
   const enter = (next: number) => {
@@ -276,7 +341,8 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
     controlsRef.current?.closeRoom(true);
     sound.begin();
     setRoom(null);
-    setPanel(null);
+    setTarget(null);
+    closePanels();
     setView("salon");
     setZone(null);
     setHintOpen(true);
@@ -288,9 +354,10 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   }, [scene]);
 
   const goBack = () => {
-    if (room !== null) closeRoomToPin();
-    else if (desk) setDesk(null);
-    else if (isPassportOpen) setPassportOpen(false);
+    if (isSearchOpen) setSearchOpen(false);
+    else if (desk) closeDesk();
+    else if (room !== null) closeRoomToPin();
+    else if (isPassportOpen || isFavoritesOpen) openLibrary(null);
     else if (panel) setPanel(null);
     else if (scene === "inside" && isWalking) walk(false);
     else if (scene !== "hero") leave();
@@ -301,6 +368,10 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   // Tuvale tıklayınca veya basılan düğme kilitlenince odak kuleyi saran öğeye (main, body) düşer; Esc orada da çalışır.
   const goBackFromPage = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.key === "Escape" && event.target instanceof Node && isAround(event.target)) goBack();
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      openSearch();
+    }
   });
   useEffect(() => {
     window.addEventListener("keydown", goBackFromPage);
@@ -315,7 +386,7 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   // Dar ekranda danışman ile yan panel yan yana sığmaz; danışman öne geçer.
   const openPanel = chat.isOpen && isMedium ? null : panel;
   const panelFloor = scene === "street" ? lobby : currentFloor;
-  const hasPanel = isPassportOpen || desk !== null || (openPanel !== null && openPanel !== "guide" && panelFloor !== null);
+  const hasPanel = isPassportOpen || isFavoritesOpen || desk !== null || (openPanel !== null && openPanel !== "guide" && panelFloor !== null);
   const isModel = scene === "model";
   const insets = INSETS[isNarrow ? "narrow" : "wide"][isModel ? (hasPanel ? "modelPanel" : "model") : hasPanel ? "panel" : scene === "hero" ? "hero" : "inside"];
 
@@ -323,13 +394,14 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
   const canTouch = currentFloor !== null && (isInside || (isModel && openLevel === level)) && room === null;
   const themeLabel = currentFloor?.isRoof ? ROOF_THEME.hotspot : currentFloor ? THEMES[currentFloor.theme].hotspot : "";
   const spotLabel = !canTouch || hotspot === null ? "" : hotspot === "tema" ? themeLabel : hotspot === "surpriz" ? "Sürpriz Kitap · Paketi Seç" : hotspot === "rehber" ? "Kat Rehberi · Kat Seç" : "Kütüphane Merdiveni · Kaydır";
-  const experience = { onOpen: setDesk, onStamp: stamp, play: sound.effect, onClose: () => setPanel(null) };
+  const experience = { onOpen: openDesk, onStamp: stamp, play: sound.effect, onClose: () => setPanel(null) };
   const enterHere = () => enter(isModel ? level! : 1);
   const tab: Tab | null = scene === "street" ? "giris" : isModel ? (level === roofLevel ? "cati" : "katlar") : null;
-  const isPointing = hoveredFloor !== null || spotLabel !== "";
+  const isPointing = hoveredFloor !== null || spotLabel !== "" || shelfBook !== null;
+  const hasBookTag = shelfBook !== null && desk === null && !isSearchOpen;
 
   return (
-    <div ref={root} role="region" aria-label="3D kütüphane kulesi" data-gorunum={scene} data-iceride={scene !== "hero"} data-danisman={chat.isOpen} data-evre={phase} data-kesit={openLevel ?? "kapali"} data-yuruyor={isWalking} onKeyDown={onKeyDown} className="kule fixed inset-0 z-55 overflow-hidden">
+    <div ref={root} role="region" aria-label="3D kütüphane kulesi" data-gorunum={scene} data-iceride={scene !== "hero"} data-danisman={chat.isOpen} data-evre={phase} data-kesit={openLevel ?? "kapali"} data-yuruyor={isWalking} data-masa={desk !== null} onKeyDown={onKeyDown} className="kule fixed inset-0 z-55 overflow-hidden">
       <div data-hazir={isReady} data-oda={room !== null} className={isPointing ? "kule-sahne cursor-pointer" : "kule-sahne cursor-grab active:cursor-grabbing"}>
         {isSupported && (
           <SceneBoundary onError={stopTower}>
@@ -348,9 +420,16 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
               onSelect={openModel}
               controlsRef={controlsRef}
               label={label}
+              bookLabel={bookLabel}
+              shelf={shelf}
               inside={{
                 onHotspot: setHotspot, onActivate: activate, onZone: setZone,
                 onStep: (surface) => sound.effect(STEP_SOUND[surface]), onWalked: () => setHintOpen(false),
+                onBook: setBookId,
+                onBookOpen: (id) => {
+                  const book = shelf?.books.find((item) => item.id === id);
+                  if (book) openDesk({ ...book, level });
+                },
                 onOpen: (next) => {
                   if (next === null && openLevel !== null && room === null) sound.effect("cutClose");
                   setOpenLevel(next);
@@ -369,6 +448,8 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
       </div>
       <div aria-hidden className={scene === "hero" ? "kule-golge pointer-events-none absolute inset-0" : "kule-golge pointer-events-none absolute inset-0 opacity-45"} />
       <div ref={label} aria-hidden data-acik={spotLabel !== ""} className="kule-nesne"><span className="kule-cam">{spotLabel}{isWalking && <kbd className="pointer-coarse:hidden">E</kbd>}</span></div>
+      <BookTag ref={bookLabel} book={hasBookTag ? shelfBook : null} />
+      <p aria-live="polite" className="sr-only">{target && shelfBook?.id === target.id ? `${shelfBook.title}, kat ${target.level} rafında gösteriliyor.` : ""}</p>
       <FloorCard ref={tag} floor={hoveredFloor} />
 
       {isModel && currentFloor && plan && (
@@ -380,11 +461,11 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
             floor={currentFloor} tab={tab} hasRoof={roofLevel !== null} disabled={isMoving} onTab={goToTab}
             enterRef={enterButton} onEnter={isNarrow || scene === "inside" || (chat.isOpen && isCompact) ? null : enterHere}
             dropdown={scene === "hero" ? null : <FloorDropdown floors={floors} current={scene === "street" ? "giris" : level} disabled={isMoving} onHover={setHovered} onSelect={goToFloor} />}
-            icons={<IconControls stampCount={passport.stamps.length} isPassportOpen={isPassportOpen} onPassport={() => { setPanelState(null); setDesk(null); setPassportOpen(!isPassportOpen); }} cartCount={cartCount} isSignedIn={isSignedIn} isSoundOn={sound.isOn} onToggleSound={sound.toggle} onClassic={() => { address.clear(); saveMode("klasik"); }} />}
+            icons={<IconControls onSearch={openSearch} favoriteCount={favorites.length} isFavoritesOpen={isFavoritesOpen} onFavorites={() => openLibrary(isFavoritesOpen ? null : "favoriler")} stampCount={passport.stamps.length} isPassportOpen={isPassportOpen} onPassport={() => openLibrary(isPassportOpen ? null : "pasaport")} cartCount={cartCount} isSignedIn={isSignedIn} isSoundOn={sound.isOn} onToggleSound={sound.toggle} onClassic={() => { address.clear(); saveMode("klasik"); }} />}
           />
 
           {scene === "inside" && currentFloor ? (
-            <InteriorHud floor={currentFloor} view={view} zone={zone} isWalking={isWalking} panel={openPanel} isMoving={isMoving} onView={(next) => { setPanel(null); setView(next); }} onWalk={walk} onHelp={() => setHintOpen(!isHintOpen)} onPanel={setPanel} onExperience={openExperience} onLeave={leave} />
+            <InteriorHud floor={currentFloor} view={view} zone={zone} isWalking={isWalking} panel={openPanel} isMoving={isMoving} onView={(next) => { setPanel(null); setTarget(null); setView(next); }} onWalk={walk} onHelp={() => setHintOpen(!isHintOpen)} onPanel={setPanel} onExperience={openExperience} onLeave={leave} />
           ) : isModel && currentFloor ? (
             <ModelHud floor={currentFloor} isStill={reducedMotion} enterRef={isNarrow ? enterButton : null} isQuiet={chat.isOpen || hasPanel} onEnter={enterHere} onBooks={() => setPanel("books")} onExperience={openExperience} onLeave={leave} />
           ) : scene === "street" ? (
@@ -410,7 +491,7 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
         </div>
       )}
 
-      {room === null && panelFloor && openPanel === "books" && <FloorPanel floor={panelFloor} floorCount={floors.length} onSelect={scene === "street" ? undefined : (next) => goToFloor(next)} onClose={() => setPanel(null)} />}
+      {room === null && panelFloor && openPanel === "books" && <FloorPanel floor={panelFloor} floorCount={floors.length} shelf={shelf?.level === panelFloor.level ? shelf.books : null} onSelect={scene === "street" ? undefined : (next) => goToFloor(next)} onClose={() => setPanel(null)} />}
       {currentFloor && openPanel === "guide" && <FloorGuide floors={floors} current={currentFloor.level} onGo={goToFloor} onHover={setHovered} onClose={() => setPanel(null)} />}
       {scene === "inside" && plan && isWalking && (
         <>
@@ -424,8 +505,10 @@ export default function TowerExperience({ floors, cartCount, isSignedIn }: { flo
       )}
       {currentFloor && openPanel === "tema" && <ThemeExperience key={currentFloor.level} theme={currentFloor.theme} {...experience} />}
       {currentFloor && openPanel === "surpriz" && <BlindDate key={currentFloor.level} level={currentFloor.level} {...experience} />}
-      {isPassportOpen && <LibraryPassport onClose={() => setPassportOpen(false)} onOpen={setDesk} />}
-      {desk && <ReadingDeskDrawer key={desk.id} book={desk} onClose={() => setDesk(null)} />}
+      {isPassportOpen && <LibraryPassport onFavorites={() => openLibrary("favoriler")} onClose={() => openLibrary(null)} onOpen={openDesk} />}
+      {isFavoritesOpen && <FavoritesPanel onPassport={() => openLibrary("pasaport")} onShow={showOnShelf} onOpen={openDesk} onToggle={() => sound.effect("favorite")} onClose={() => openLibrary(null)} />}
+      {desk && <ReadingDeskDrawer key={desk} slug={desk} seed={deskSeed?.slug === desk ? deskSeed : null} onBook={openDesk} onShow={showOnShelf} onFavorite={noteFavorite} onClose={closeDesk} />}
+      {isSearchOpen && <QuickSearch onShow={showOnShelf} onInspect={(book) => { setSearchOpen(false); openDesk(book); }} onClose={() => setSearchOpen(false)} />}
       {room !== null && currentFloor && plan && (
         <RoomModal360 floor={currentFloor} rooms={plan.rooms} index={room} studio={studio} controlsRef={controlsRef} onRoom={openRoom} onWalk={walkInRoom} onBooks={() => { closeRoom(); setPanel("books"); }} onClose={closeRoomToPin} />
       )}

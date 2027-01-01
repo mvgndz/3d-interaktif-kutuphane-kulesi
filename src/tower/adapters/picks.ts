@@ -7,6 +7,7 @@ import { loadCategoryTree } from "@/modules/catalog/queries";
 import { resolveThemeForSection, type ThemeId } from "../themes/registry";
 import { blend, rank, themesOf, wrapParcels, type Intent, type Parcel, type TowerBook } from "./picks-logic";
 import { getTowerFloors } from "./queries";
+import { loadBooks } from "./shelves";
 
 const POOL = 150;
 export const PICK_COUNT = 3;
@@ -49,4 +50,9 @@ export async function loadParcels(level: number, turn: number): Promise<Parcel[]
 }
 export const getParcels = cachedCatalog("tower-parcels", loadParcels);
 
-export const getTowerBook = cachedCatalog("tower-book", async (id: string): Promise<TowerBook | null> => (await loadPool({ id }))[0] ?? null);
+const loadTowerBook = async (where: Prisma.BookWhereInput): Promise<(TowerBook & { level: number | null }) | null> => {
+  const book = (await loadPool(where))[0];
+  return book ? { ...book, level: (await loadBooks([book.id]))[0]?.level ?? null } : null;
+};
+export const getTowerBook = cachedCatalog("tower-book", (id: string) => loadTowerBook({ id }));
+export const getTowerBookBySlug = cachedCatalog("tower-book-slug", (slug: string) => loadTowerBook({ slug }));

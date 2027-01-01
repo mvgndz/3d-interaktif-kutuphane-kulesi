@@ -2,6 +2,7 @@
 
 import { Compass, Feather, Fingerprint, Gift, Hourglass, type LucideIcon } from "lucide-react";
 import type { TowerBook } from "../adapters/picks-logic";
+import { LibraryTabs } from "../ui/library-tabs";
 import { PaperSheet, Picks } from "./paper-sheet";
 import { profileOf, resetPassport, STAMPS, usePassport, type StampId } from "./passport-store";
 
@@ -9,12 +10,13 @@ const ICONS: Record<StampId, LucideIcon> = { kesif: Compass, ikilem: Feather, va
 const NEEDED = 3;
 
 /** Kütüphane pasaportu: yalnızca bu tarayıcıda durur, sunucuya gönderilmez. */
-export function LibraryPassport({ onClose, onOpen }: { onClose: () => void; onOpen: (book: TowerBook) => void }) {
+export function LibraryPassport({ onFavorites, onClose, onOpen }: { onFavorites: () => void; onClose: () => void; onOpen: (book: TowerBook) => void }) {
   const passport = usePassport();
   const profile = profileOf(passport);
   const missing = NEEDED - passport.stamps.length;
   return (
     <PaperSheet id="pasaport-baslik" kicker={`${passport.stamps.length} / ${STAMPS.length} mühür`} title="Kütüphane Pasaportu" closeLabel="Pasaportu kapat" onClose={onClose}>
+      <LibraryTabs current="pasaport" onChange={(next) => next === "favoriler" && onFavorites()} />
       <ul className="grid grid-cols-2 gap-x-4 gap-y-5">
         {STAMPS.map(({ id, label, hint }, index) => {
           const Icon = ICONS[id];

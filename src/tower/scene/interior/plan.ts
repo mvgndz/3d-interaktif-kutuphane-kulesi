@@ -19,8 +19,15 @@ export type Surface = { type: SurfaceType } & (
   | { shape: "everywhere" }
 );
 
-/** Faz 4'te gerçek kitabın duracağı yer. `yaw`: kapağın baktığı yön (Y ekseni). */
-export type BookAnchor = { id: string; kind: "shelf" | "pedestal" | "niche"; zone: ZoneId; position: { x: number; y: number; z: number }; yaw: number; width: number; height: number };
+/** Sehpa tablasının üst yüzü. */
+export const TABLE_TOP = 0.4885;
+/** Berjerlerin arasındaki sehpada üst üste duran seçki; fincana değmez. */
+export const tableAnchors = (table: Point, y: number): BookAnchor[] => [0, 1].map((i) => ({
+  id: `masa-${i + 1}`, kind: "table", zone: "salon", position: { x: table.x - 0.088, y: y + TABLE_TOP + i * 0.036, z: table.z + 0.015 }, yaw: i * 0.12, width: 0.16, height: 0.24,
+}));
+
+/** Gerçek kitabın ön kapağıyla durduğu yer. `yaw`: kapağın baktığı yön (Y ekseni); masada kapak yukarı bakar. */
+export type BookAnchor = { id: string; kind: "shelf" | "pedestal" | "niche" | "table"; zone: ZoneId; position: { x: number; y: number; z: number }; yaw: number; width: number; height: number };
 
 /** Bakış noktası: göz konumu ve bakılan yer. `isMain` olanlar arayüzde düğme olur. */
 export type Waypoint = { id: ViewId; label: string; isMain: boolean; phi: number; radius: number; position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
@@ -79,7 +86,8 @@ export type FloorPlan = {
     sofa: { radius: number; depth: number; from: number; to: number };
     chairs: Placement[];
     bar: Range & { inner: number; outer: number };
-    pedestals: (Placement & { height: number })[];
+    /** `facing`: ayağın ve kapağın baktığı yön; galeriye giren okura dönüktür. */
+    pedestals: (Placement & { height: number; facing: number })[];
     daybed: Range & { radius: number; depth: number };
     telescope: Placement;
     curtains: { left: Range; right: Range; from: number; to: number };
@@ -114,6 +122,9 @@ export const ZONE_LABELS: Record<ZoneId, string> = { salon: "Okuma Salonu", bar:
 /** Çatı katında aynı bölgelerin adları. */
 export const ROOF_LABELS: Record<ZoneId, string> = { ...ZONE_LABELS, salon: "Piyano Salonu", bar: "Teras Okuma Barı", galeri: "Yansıma Terası", loca: "Özel Seçki Locası" };
 export const zoneLabel = (zone: ZoneId, isRoof: boolean) => (isRoof ? ROOF_LABELS : ZONE_LABELS)[zone];
+
+/** Kaidedeki kitap cama değil, galeriye giren okura ve kesitin kamerasına döner. */
+export const pedestalFacing = (theta: number, { hand }: FloorDesign) => theta - hand * deg(62);
 
 /** Sıralı dünya aralığı; ayna planda uçlar yer değiştirir. */
 export function range(frame: FloorFrame, from: number, to: number): Range {
@@ -181,7 +192,8 @@ export function createFloorPlan(profile: TowerProfile, level: number, theme: The
   const pedestals = Array.from({ length: design.pedestals }, (_, i) => {
     const phi = 120 + (i - (design.pedestals - 1) / 2) * spread;
     const isNear = i % 2 === 0;
-    return { ...place(phi, isNear ? inner + (along(phi) - inner) * 0.66 : inner + (along(phi) - inner) * 0.36), height: isNear ? 1.06 : 1.22 };
+    const at = place(phi, isNear ? inner + (along(phi) - inner) * 0.66 : inner + (along(phi) - inner) * 0.36);
+    return { ...at, height: isNear ? 1.06 : 1.22, facing: pedestalFacing(at.theta, design) };
   });
   const daybed = { ...range(frame, 227, 247), radius: Math.min(...[227, 232, 237, 242, 247].map(behindCurtain)) - 0.46, depth: 0.86 };
   const curtains = { left: range(frame, 211, 222), right: range(frame, 258, 269), ...range(frame, 211, 269) };
@@ -216,11 +228,12 @@ export function createFloorPlan(profile: TowerProfile, level: number, theme: The
 
   const wallYaw = (theta: number) => Math.PI / 2 - theta;
   const anchors: BookAnchor[] = [
-    ...pedestals.map((item, i): BookAnchor => ({ id: `kaide-${i + 1}`, kind: "pedestal", zone: "galeri", position: { x: item.x, y: y + item.height + 0.05, z: item.z }, yaw: wallYaw(item.theta), width: 0.3, height: 0.45 })),
+    ...pedestals.map((item, i): BookAnchor => ({ id: `kaide-${i + 1}`, kind: "pedestal", zone: "galeri", position: { x: item.x, y: y + item.height + 0.05, z: item.z }, yaw: wallYaw(item.facing), width: 0.3, height: 0.45 })),
     ...[-22, 0, 22].map((offset, i): BookAnchor => {
       const { x, z, theta } = place(120 + offset, inner - 0.12);
       return { id: `nis-${i + 1}`, kind: "niche", zone: "galeri", position: { x, y: y + 1.32, z }, yaw: wallYaw(theta), width: 0.34, height: 0.5 };
     }),
+    ...tableAnchors(tables[0], y),
     // Göz hizasındaki iki raf; her gözün ortasında kapağı öne dönük tek kitap.
     ...shelfBays.flatMap(({ theta, zone }, bay) => [2, 3].map((row): BookAnchor => ({
       id: `raf-${bay + 1}-${row + 1}`, kind: "shelf", zone,

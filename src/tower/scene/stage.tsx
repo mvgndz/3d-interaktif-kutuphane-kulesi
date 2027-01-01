@@ -5,6 +5,7 @@ import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from "@react-thre
 import { BlendFunction, ToneMappingMode, type BloomEffect } from "postprocessing";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
 import { ACESFilmicToneMapping, type PerspectiveCamera } from "three";
+import type { ShelfBook } from "../adapters/shelf-logic";
 import type { ViewInsets } from "../controls/pose";
 import type { FloorContent } from "./interior/floor-interior";
 import type { SnapshotStudio } from "../snapshots/studio";
@@ -17,6 +18,9 @@ import type { HotspotId } from "./interior/plan";
 import type { Point } from "./interior/colliders";
 import { TowerWorld, type AmbienceListener, type InsideListener } from "./tower-world";
 
+/** Katın rafı: kitaplar ve raf plakalarında yazan bölümler. */
+export type Shelf = { level: number; books: readonly ShelfBook[]; plaques: readonly string[] };
+
 /** Arayüzden sahneye verilen komutlar. */
 export type TowerControls = {
   setPins: (elements: readonly (HTMLElement | null)[]) => void;
@@ -28,7 +32,7 @@ export type TowerControls = {
   /** `isWalking`: aynı gözden yürümeye geçilir. */
   closeRoom: (isWalking: boolean) => void;
   turn: (heading: number, pitch: number) => void;
-  walkTo: (point: Point) => void; visit: (id: HotspotId) => void; interact: () => void; steer: (forward: number, side: number, isRunning: boolean) => void; setRadar: (player: SVGGElement | null) => void };
+  walkTo: (point: Point) => void; visit: (id: HotspotId) => void; interact: () => void; steer: (forward: number, side: number, isRunning: boolean) => void; setRadar: (player: SVGGElement | null) => void; };
 
 export type StageProps = {
   brand: string;
@@ -45,6 +49,10 @@ export type StageProps = {
   onSelect: (level: number) => void;
   controlsRef: RefObject<TowerControls | null>;
   label: RefObject<HTMLDivElement | null>;
+  /** Öne çekilen kitabın etiketi. */
+  bookLabel: RefObject<HTMLDivElement | null>;
+  /** Bulunulan katın gerçek kitapları; sunucudan gelene dek null. */
+  shelf: Shelf | null;
   inside: InsideListener;
   onPhase: (phase: Phase) => void;
   onAmbience: AmbienceListener;
@@ -53,7 +61,7 @@ export type StageProps = {
 };
 
 function Tower(props: StageProps & { samples: number | null; bloomRef: RefObject<BloomEffect | null>; onSlow: () => void }) {
-  const { brand, contents, studio, hovered, selected, place, insets, reducedMotion, tag, veil, samples, bloomRef, controlsRef, label, onHover, onSelect, onReady, onLost, onSlow } = props;
+  const { brand, contents, studio, hovered, selected, place, insets, reducedMotion, tag, veil, samples, bloomRef, controlsRef, label, bookLabel, shelf, onHover, onSelect, onReady, onLost, onSlow } = props;
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
@@ -71,8 +79,13 @@ function Tower(props: StageProps & { samples: number | null; bloomRef: RefObject
   useEffect(() => world.input.attach(gl.domElement), [world, gl]);
   useEffect(() => world.setReducedMotion(reducedMotion), [world, reducedMotion]);
   useEffect(() => world.setSamples(samples), [world, samples]);
-  useEffect(() => world.setViewport(size.width, size.height, dpr, insets), [world, size, dpr, insets]);
+  useEffect(() => world.setViewport(size, dpr, insets), [world, size, dpr, insets]);
   useEffect(() => world.setHighlight({ hovered, selected }), [world, hovered, selected]);
+  useEffect(() => { if (shelf) world.bookcase.setShelf(shelf.level, shelf.books, shelf.plaques); }, [world, shelf]);
+  useEffect(() => {
+    world.bookcase.setLabel(bookLabel.current);
+    return () => world.bookcase.setLabel(null);
+  }, [world, bookLabel]);
   useEffect(() => world.go(place), [world, place]);
   useEffect(() => {
     world.setOverlay(tag.current, veil.current);
@@ -82,6 +95,7 @@ function Tower(props: StageProps & { samples: number | null; bloomRef: RefObject
   useEffect(() => world.listenInside({
     onHotspot: (id) => report("onHotspot", id), onActivate: (id) => report("onActivate", id), onZone: (zone) => report("onZone", zone),
     onStep: (surface) => report("onStep", surface), onWalked: () => report("onWalked"), onOpen: (level) => report("onOpen", level),
+    onBook: (id) => report("onBook", id), onBookOpen: (id) => report("onBookOpen", id),
   }), [world]);
   useEffect(() => {
     world.setInsideOverlay(label.current);

@@ -37,6 +37,12 @@ export type RoomUniforms = SceneUniforms & {
   uRoom: IUniform<Vector4>;
   uWarm: IUniform<Vector3>;
   uShade: IUniform<Texture | null>;
+  /** Gerçek kapakların doku dizisi ve sırt yazıları (bkz. books/). */
+  uCovers: IUniform<Texture | null>;
+  uTitles: IUniform<Texture | null>;
+  /** Öne çekilen ve yerine dönen kitap: örnek sırası ve payı, iki kez. */
+  uCoverPick: IUniform<Vector4>;
+  uSpinePick: IUniform<Vector4>;
   uDissolve: IUniform<number>;
   uShadow: IUniform<Vector4>;
   uFacade: IUniform<Vector4>;
@@ -96,6 +102,7 @@ export function createRoomLighting(plan: FloorPlan, scene: SceneUniforms, profil
     uShadow: { value: new Vector4(frame.inner - 0.06, frame.y + frame.height, pavilion ?? 40, frame.y + frame.height) },
     uFacade: { value: new Vector4(facade, profile.twist(frame.y + 1.5), (Math.PI * 2) / BAYS, design.isRoof ? 0 : 1) },
     uOpen: { value: 0 }, uClipY: { value: 1e4 }, uRoofFade: { value: 0 }, uCapFade: { value: 0 },
+    uCovers: { value: null }, uTitles: { value: null }, uCoverPick: { value: new Vector4(-1, 0, -1, 0) }, uSpinePick: { value: new Vector4(-1, 0, -1, 0) },
   };
   return {
     uniforms,

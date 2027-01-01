@@ -2,24 +2,30 @@
 
 import { ArrowRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
-import { BookCover } from "@/components/book/cover";
+import { useEffect, useRef, useState } from "react";
 import { Price } from "@/components/book/price";
-import { authorNames } from "@/modules/catalog/dto";
+import { authorNames, type BookCard } from "@/modules/catalog/dto";
+import { SafeCover } from "../books/safe-cover";
 import type { TowerFloor } from "../adapters/floors";
 
 type Props = {
   floor: TowerFloor;
   floorCount: number;
+  /** Katın bütün kitapları; gelene dek yalnızca ilk seçki listelenir. */
+  shelf: readonly BookCard[] | null;
   /** Komşu kata geçer; meydanda verilmez. */
   onSelect?: (level: number) => void;
   onClose: () => void;
 };
 
 /** Seçilen katın gerçek kitapları ve bölümleri. */
-export function FloorPanel({ floor, floorCount, onSelect, onClose }: Props) {
+export function FloorPanel({ floor, floorCount, shelf, onSelect, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const { level, name, description, bookCount, href, sections, books } = floor;
+  const { level, name, description, bookCount, href, sections } = floor;
+  /** Hangi katın tamamı açıldı; kat değişince liste yeniden kısalır. */
+  const [openLevel, setOpenLevel] = useState<number | null>(null);
+  const isWhole = openLevel === level && shelf !== null;
+  const books = isWhole ? shelf : floor.books;
 
   // Kat değişince ekran okuyucu ve klavye yeni katın başlığından devam eder.
   useEffect(() => heading.current?.focus({ preventScroll: true }), [level]);
@@ -54,7 +60,7 @@ export function FloorPanel({ floor, floorCount, onSelect, onClose }: Props) {
           {books.map((book) => (
             <li key={book.id} className="border-t border-white/10">
               <Link href={`/kitap/${book.slug}`} className="group flex items-center gap-4 py-3.5">
-                <BookCover book={book} decorative sizes="64px" className="w-13 shrink-0" />
+                <SafeCover book={book} decorative sizes="64px" className="w-13 shrink-0" />
                 <span className="min-w-0 grow">
                   <span className="block font-serif text-[1.3rem] leading-tight font-semibold group-hover:text-(--kule-altin)">{book.title}</span>
                   <span className="mt-0.5 block truncate text-sm text-muted">{authorNames(book)}</span>
@@ -64,6 +70,7 @@ export function FloorPanel({ floor, floorCount, onSelect, onClose }: Props) {
             </li>
           ))}
         </ul>
+        {!isWhole && shelf !== null && shelf.length > floor.books.length && <button type="button" onClick={() => setOpenLevel(level)} className="mt-2 min-h-11 w-full rounded-full border border-(--kule-cizgi) font-semibold hover:border-(--kule-altin) hover:text-(--kule-altin)">Raftaki {shelf.length} kitabın tamamını listele</button>}
       </div>
 
       {href && (

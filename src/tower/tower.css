@@ -11,7 +11,9 @@
  *                               7  oda penceresinin bulanık arkası
  *                               8  tuval, oda penceresi açıkken
  *                               9  oda penceresinin pusulası, kapatma düğmesi ve bilgi şeridi
- *                              10  geçiş örtüsü, başarım göstergesi
+ *                              10  öne çekilen kitabın etiketi; oda penceresi açıkken okuma masası
+ *                              11  hızlı arama
+ *                              12  geçiş örtüsü, başarım göstergesi
  *
  * Yan panel açılınca radar, dar ekranda yürüyüş kolu da kalkar. Oda penceresi açıkken üst bar, alt şerit ve
  * pinler çizilmez; yalnızca pencere vardır. Üst bardaki kat menüsü kendi yığınında (1) üst barın üstünde açılır.
@@ -89,6 +91,10 @@
 }
 @media (width < 26rem) {
   .kule-simge { width: 2.4rem; }
+}
+/* Dar ekranda sekiz simge sığmaz: favorilere pasaport panelinden geçilir. */
+@media (width < 30rem) {
+  .kule-simge-favori { display: none; }
 }
 .kule-simge:hover, .kule-simge[aria-expanded="true"] { background: rgb(255 255 255 / 0.1); }
 .kule-simge[aria-pressed="true"] { color: var(--kule-altin); }
@@ -184,7 +190,7 @@
   .kule[data-iceride="true"] .kule-yan { bottom: calc(var(--kule-kenar) + 4.25rem); }
 }
 
-.kule-ortu { z-index: 10; background: #090f1d; opacity: 0; pointer-events: none; }
+.kule-ortu { z-index: 12; background: #090f1d; opacity: 0; pointer-events: none; }
 /* Işıklı zeminin üstündeki yalın yazı. */
 .kule-yazi { text-shadow: 0 1px 2px rgb(6 10 19 / 0.8), 0 0 18px rgb(6 10 19 / 0.7); }
 
@@ -284,7 +290,42 @@
   .kule-paket-acildi, .kule-muhur { animation: none !important; }
 }
 
-.kule-olcer { position: absolute; z-index: 10; top: 0; left: 0; padding: 0.2rem 0.6rem; background: rgb(0 0 0 / 0.75); color: #b8f5c0; font: 600 12px/1.6 ui-monospace, monospace; pointer-events: none; }
+.kule-olcer { position: absolute; z-index: 12; top: 0; left: 0; padding: 0.2rem 0.6rem; background: rgb(0 0 0 / 0.75); color: #b8f5c0; font: 600 12px/1.6 ui-monospace, monospace; pointer-events: none; }
+
+/* Öne çekilen kitabın etiketi: ad, yazar, fiyat. Oda penceresinin içinde de görünür. */
+.kule-kitap-etiketi { position: absolute; z-index: 10; top: 0; left: 0; opacity: 0; pointer-events: none; transition: opacity 140ms; will-change: transform; }
+.kule-kitap-etiketi[data-acik="true"] { opacity: 1; }
+.kule-kitap-etiketi > span { position: absolute; bottom: 0; left: 0; translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0.1rem 0.7rem; width: max-content; max-width: min(21rem, calc(100vw - 1.5rem)); padding: 0.55rem 1.1rem 0.6rem; border: 1px solid rgb(214 182 120 / 0.45); border-radius: 1rem; background: rgb(11 16 26 / 0.9); }
+.kule-kitap-etiketi b { font-family: var(--font-serif); font-size: 1.15rem; font-weight: 600; line-height: 1.15; }
+.kule-kitap-etiketi em { color: #c9cad0; font-size: 0.86rem; font-style: normal; }
+.kule-kitap-etiketi i { display: flex; align-items: baseline; gap: 0.5rem; color: var(--kule-altin); font-size: 0.95rem; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kule-kitap-etiketi s { color: #a9abb3; font-size: 0.82rem; font-weight: 500; }
+.kule-kitap-etiketi strong { padding: 0.05rem 0.5rem; border-radius: 999px; background: #98321f; color: #fff; font-size: 0.76rem; font-weight: 600; }
+
+/* Hızlı arama: bütün arayüzün üstünde, koyu cam. */
+.kule-arama { position: absolute; inset: 0; z-index: 11; display: grid; justify-items: center; align-items: start; padding: max(1rem, 9dvh) 1rem 1rem; background: rgb(6 10 19 / 0.55); }
+.kule-arama-kutu { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 46rem; max-height: min(44rem, calc(100dvh - max(1rem, 9dvh) - 1rem)); overflow: hidden; border: 1px solid rgb(214 182 120 / 0.38); border-radius: 1.5rem; background: rgb(11 16 26 / 0.95); box-shadow: 0 40px 110px -20px rgb(0 0 0 / 0.75); }
+.kule .kule-arama input:focus-visible { outline: none; }
+.kule-arama form:focus-within { border-bottom-color: rgb(214 182 120 / 0.75); }
+.kule-tus { padding: 0.15rem 0.5rem; border: 1px solid var(--kule-cizgi); border-radius: 0.4rem; color: #b9bac1; font: inherit; font-size: 0.76rem; }
+.kule-sonuc { display: flex; align-items: center; gap: 1rem; padding: 0.85rem 1.25rem; border-top: 1px solid rgb(255 255 255 / 0.08); }
+.kule-sonuc:first-child { border-top: 0; }
+.kule-sonuc:is(:hover, :focus-within) { background: rgb(255 255 255 / 0.045); }
+.kule-kat-rozeti { flex: none; max-width: 11rem; padding: 0.25rem 0.75rem; border: 1px solid rgb(214 182 120 / 0.35); border-radius: 999px; color: var(--kule-altin); font-size: 0.78rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kule-dugme { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 2.75rem; padding: 0 0.95rem; border: 1px solid rgb(242 236 224 / 0.3); border-radius: 999px; font-size: 0.86rem; font-weight: 600; white-space: nowrap; transition: background-color 160ms; }
+.kule-dugme:hover { background: rgb(255 255 255 / 0.12); }
+.kule-dugme-dolu { border-color: var(--kule-krem); background: var(--kule-krem); color: #121721; }
+.kule-dugme-dolu:hover { background: #fff; }
+.kule-kagit-dugme { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1rem; border: 1px solid rgb(125 74 22 / 0.45); border-radius: 999px; color: var(--color-brand-dark); font-size: 0.92rem; font-weight: 600; transition: background-color 160ms; }
+.kule-kagit-dugme:hover { background: rgb(125 74 22 / 0.1); }
+.kule-kagit-dugme[aria-pressed="true"] svg, .kule-kalp[aria-pressed="true"] svg { fill: #a8392a; color: #a8392a; }
+.kule-kalp { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: 999px; transition: background-color 160ms; }
+.kule-kalp:hover { background: rgb(0 0 0 / 0.06); }
+/* Oda penceresi açıkken okuma masası pencerenin üstüne gelir; geniş ekranda pencere sola çekilir. */
+.kule:has(.kule-oda) .kule-masa { z-index: 10; }
+@media (width >= 80rem) {
+  .kule[data-masa="true"]:has(.kule-oda) { --oda-en: min(calc(100vw - 33rem), 1180px, calc((100dvh - 4.5rem) * 1.6)); --oda-sol: calc((100vw - 28.5rem) / 2); }
+}
 
 /* Saat kaydırıcısı: ince cam kapsül, altın topuz. */
 .kule-saat { display: flex; align-items: center; gap: 0.35rem; height: 2.9rem; padding: 0 1.05rem 0 0.2rem; border-radius: 999px; }
@@ -378,7 +419,7 @@
 @media (width < 48rem) {
   .kule { --oda-en: calc(100vw - 1.5rem); --oda-boy: min(calc(100dvh - 2.5rem), 46rem); }
 }
-.kule-sahne[data-oda="true"], .kule-oda { inset: 50% auto auto 50%; width: var(--oda-en); height: var(--oda-boy); translate: -50% -50%; border-radius: 1.4rem; }
+.kule-sahne[data-oda="true"], .kule-oda { inset: 50% auto auto var(--oda-sol, 50%); width: var(--oda-en); height: var(--oda-boy); translate: -50% -50%; border-radius: 1.4rem; }
 .kule-sahne[data-oda="true"] { z-index: 8; overflow: hidden; animation: kule-oda 480ms cubic-bezier(0.2, 0.75, 0.2, 1) both; }
 /* Yalnızca saydamlık: ölçek oynarsa tuvalin boyutu yanlış ölçülür. */
 @keyframes kule-oda { from { opacity: 0; } }

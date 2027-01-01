@@ -16,6 +16,11 @@ export class DragInput {
     return this.pointers.size > 0 && this.travelled > DRAG_THRESHOLD;
   }
 
+  /** Son basış sürüklemeye dönüştü mü? Parmak kalktıktan sonra gelen `click` bununla ayırt edilir. */
+  get wasDragged() {
+    return this.travelled > DRAG_THRESHOLD;
+  }
+
   get isPressed() {
     return this.pointers.size > 0;
   }

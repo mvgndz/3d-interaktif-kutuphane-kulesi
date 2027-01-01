@@ -5,21 +5,22 @@ import { db } from "@/lib/db";
 import { bookCardInclude, toBookCard } from "@/modules/catalog/dto";
 import { loadCategoryTree } from "@/modules/catalog/queries";
 import { assignThemes } from "../themes/registry";
-import { MIN_FLOORS, planCategoryFloors, type TowerFloor } from "./floors";
+import { MIN_FLOORS, planCategoryFloors, type CollectionKey, type TowerFloor } from "./floors";
 
 const BOOKS_PER_FLOOR = 6;
 /** Lobi seçkisi bundan az kitapla açılmaz, sıradaki koleksiyona geçilir. */
 const MIN_LOBBY_BOOKS = 4;
 
 type Shelf = { where: Prisma.BookWhereInput; orderBy: Prisma.BookOrderByWithRelationInput[] };
-type Collection = Shelf & { name: string; description: string; href: string };
+type Collection = Shelf & { key: CollectionKey; name: string; description: string; href: string };
 
-const COLLECTIONS = {
-  bestsellers: { name: "Çok Satanlar", description: "Okurlarımızın en çok aldığı kitaplar.", href: "/kitaplar?sirala=cok-satan", where: { soldCount: { gt: 0 } }, orderBy: [{ soldCount: "desc" }, { id: "asc" }] },
-  featured: { name: "Öne Çıkanlar", description: "Bugünlerde rafın önüne koyduğumuz kitaplar.", href: "/kitaplar", where: { isFeatured: true }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }] },
-  arrivals: { name: "Yeni Gelenler", description: "Rafa en son giren kitaplar.", href: "/kitaplar?sirala=yeni-eklenen", where: {}, orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
-  onSale: { name: "İndirimdekiler", description: "Fiyatı düşen kitaplar.", href: "/kitaplar?indirim=1", where: { listPrice: { not: null } }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }] },
-} satisfies Record<string, Collection>;
+/** Kategori değil koleksiyon taşıyan katların rafı: lobi, çatı katı ve boşluğu dolduran katlar. */
+export const COLLECTIONS = {
+  bestsellers: { key: "bestsellers", name: "Çok Satanlar", description: "Okurlarımızın en çok aldığı kitaplar.", href: "/kitaplar?sirala=cok-satan", where: { soldCount: { gt: 0 } }, orderBy: [{ soldCount: "desc" }, { id: "asc" }] },
+  featured: { key: "featured", name: "Öne Çıkanlar", description: "Bugünlerde rafın önüne koyduğumuz kitaplar.", href: "/kitaplar", where: { isFeatured: true }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }] },
+  arrivals: { key: "arrivals", name: "Yeni Gelenler", description: "Rafa en son giren kitaplar.", href: "/kitaplar?sirala=yeni-eklenen", where: {}, orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
+  onSale: { key: "onSale", name: "İndirimdekiler", description: "Fiyatı düşen kitaplar.", href: "/kitaplar?indirim=1", where: { listPrice: { not: null } }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }] },
+} satisfies Record<CollectionKey, Collection>;
 
 const loadShelf = async ({ where, orderBy }: Shelf) => {
   const active = { isActive: true, ...where };
@@ -34,7 +35,7 @@ const loadShelf = async ({ where, orderBy }: Shelf) => {
 type Draft = Omit<TowerFloor, "level" | "theme">;
 
 const loadCollection = async (collection: Collection): Promise<Draft> => ({
-  name: collection.name, description: collection.description, href: collection.href, sections: [], categoryIds: [], ...(await loadShelf(collection)),
+  collection: collection.key, name: collection.name, description: collection.description, href: collection.href, sections: [], categoryIds: [], ...(await loadShelf(collection)),
 });
 
 async function loadLobby(): Promise<{ floor: Draft; source: Collection }> {

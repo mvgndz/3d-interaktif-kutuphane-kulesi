@@ -9,7 +9,7 @@ export const DITHER_GLSL = /* glsl */ `
 float dissolveNoise(vec2 pixel) { return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))); }
 `;
 
-export type RoomVariant = "plain" | "floor" | "paving" | "shelf" | "book" | "glass" | "light" | "onyx" | "cap";
+export type RoomVariant = "plain" | "floor" | "paving" | "shelf" | "book" | "cover" | "glass" | "light" | "onyx" | "cap";
 
 const VERTEX_HEAD = /* glsl */ `#include <common>
 varying vec3 vRoom;
@@ -171,17 +171,51 @@ const OCCLUSION = /* glsl */ `#include <aomap_fragment>
   reflectedLight.indirectSpecular *= corner;
 }`;
 
+/** Seçilen kitap rafından öne kayar ve hafifçe yükselir. `uPick`: iki örneğin sırası ve payı; biri çekilirken öteki döner. */
+const LIFT_VERTEX = (pick: string) => /* glsl */ `
+float picked = float(gl_InstanceID);
+vPicked = picked == ${pick}.x ? ${pick}.y : picked == ${pick}.z ? ${pick}.w : 0.0;
+transformed.z += vPicked * 0.085 / max(length(instanceMatrix[2].xyz), 1e-4);
+transformed.y += vPicked * 0.016 / max(length(instanceMatrix[1].xyz), 1e-4);`;
+const LIFT_GLOW = /* glsl */ `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vPicked * 0.34;`;
+
+const COVER_VERTEX = /* glsl */ `#include <begin_vertex>
+vCover = vec4(uv, aCover);
+vPart = aPart;${LIFT_VERTEX("uCoverPick")}`;
+/** Gerçek kapak; yüklenene dek kitabın kendi bez tonu görünür. */
+const COVER_FRAGMENT = /* glsl */ `#include <color_fragment>
+if (vPart < 0.5) {
+  vec3 art = texture(uCovers, vec3(vCover.x, 1.0 - vCover.y, floor(vCover.z + 0.5))).rgb;
+  diffuseColor.rgb = mix(diffuseColor.rgb, art, vCover.w);
+  diffuseColor.rgb *= 1.0 - 0.28 * smoothstep(0.022, 0.0, abs(vCover.x - 0.05));
+} else if (vPart > 1.5) diffuseColor.rgb = vec3(0.74, 0.68, 0.55) * (0.9 + 0.1 * sin((vCover.x + vCover.y) * 70.0));`;
+
 const BOOK_VERTEX = /* glsl */ `#include <begin_vertex>
-vBook = vec4(position.y, position.x, aBook);`;
+vBook = vec4(position.y, position.x, aBook);${LIFT_VERTEX("uSpinePick")}`;
 /** Cilt süslemesi: yaldız çizgiler ve etiket zemini. Uydurma başlık yazılmaz. */
 const BOOK_FRAGMENT = /* glsl */ `#include <color_fragment>
 {
   float h = vBook.x, seed = vBook.z;
   float gilt = step(0.42, fract(seed * 7.7)) * (step(abs(h - 0.86), 0.012) + step(abs(h - 0.82), 0.006) + step(abs(h - 0.12), 0.012));
-  float label = step(0.72, fract(seed * 3.1)) * step(abs(h - 0.66), 0.09) * step(abs(vBook.y), 0.42);
+  float label = step(vBook.w, 0.5) * step(0.72, fract(seed * 3.1)) * step(abs(h - 0.66), 0.09) * step(abs(vBook.y), 0.42);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.42, label * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.17), clamp(gilt, 0.0, 1.0) * 0.85);
   bookGilt = clamp(gilt, 0.0, 1.0);
+  /* Gerçek kitabın adı ve yazarı, yukarıdan aşağıya. */
+  if (vBook.w > 0.5) {
+    float entry = vBook.w - 0.5;
+    vec2 cell = vec2(floor(entry / 25.0), mod(floor(entry), 25.0));
+    float run = (0.8 - h) / 0.64;
+    vec2 at = vec2(clamp(run, 0.0, 1.0), clamp(vBook.y + 0.5, 0.0, 1.0));
+    vec2 atlas = vec2((cell.x + at.x) * 0.5, 1.0 - (cell.y + 1.0 - at.y) / 25.0);
+    /* Hücre sınırında türev sıçramaz: küçültme katmanı kesintisiz koordinattan seçilir. */
+    vec2 smoothAt = vec2(run * 0.5, vBook.y / 25.0);
+    float mark = textureGrad(uTitles, atlas, dFdx(smoothAt), dFdy(smoothAt)).r * step(0.0, run) * step(run, 1.0);
+    float tone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 ink = tone > 0.22 ? vec3(0.03, 0.018, 0.01) : vec3(0.84, 0.66, 0.38);
+    diffuseColor.rgb = mix(diffuseColor.rgb, ink, mark * 0.95);
+  }
 }`;
 
 /** 120 x 60 cm şaşırtmalı plakaların ince derzleri. */
@@ -209,7 +243,7 @@ gl_FragColor = vec4((outgoingLight + glassSky) * glassNear, glassTint * mix(0.7,
 const ONYX_EMISSION = /* glsl */ `#include <emissivemap_fragment>
 totalEmissiveRadiance += onyxGlow(vOnyx, vRoom, cameraPosition);`;
 
-const DEFINES: Partial<Record<RoomVariant, Record<string, string>>> = { floor: { ROOM_FLOOR: "" }, paving: { ROOM_FLOOR: "", ROOM_JOINTS: "" }, glass: { ROOM_GLASS: "" }, shelf: { ROOM_SHELF: "" }, book: { ROOM_SHELF: "", ROOM_BOOK: "" }, cap: { ROOM_CAP: "" } };
+const DEFINES: Partial<Record<RoomVariant, Record<string, string>>> = { floor: { ROOM_FLOOR: "" }, paving: { ROOM_FLOOR: "", ROOM_JOINTS: "" }, glass: { ROOM_GLASS: "" }, shelf: { ROOM_SHELF: "" }, book: { ROOM_SHELF: "", ROOM_BOOK: "" }, cover: { ROOM_SHELF: "" }, cap: { ROOM_CAP: "" } };
 
 /** Standart PBR malzemesini katın ışığına bağlar. Aynı türdeki malzemeler bütün katlarda tek programı paylaşır. */
 export function patchRoomMaterial(material: Material, uniforms: RoomUniforms, variant: RoomVariant) {
@@ -226,9 +260,13 @@ export function patchRoomMaterial(material: Material, uniforms: RoomUniforms, va
       fragment = fragment.replace("#include <lights_fragment_begin>", LIGHTS).replace("#include <aomap_fragment>", OCCLUSION);
     }
     if (variant === "book") {
-      shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nattribute vec2 aBook;\nvarying vec4 vBook;").replace("#include <begin_vertex>", BOOK_VERTEX);
-      fragment = fragment.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying vec4 vBook;\nfloat bookGilt = 0.0;").replace("#include <color_fragment>", BOOK_FRAGMENT)
+      shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nattribute vec2 aBook;\nuniform vec4 uSpinePick;\nvarying vec4 vBook;\nvarying float vPicked;").replace("#include <begin_vertex>", BOOK_VERTEX);
+      fragment = fragment.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying vec4 vBook;\nvarying float vPicked;\nuniform sampler2D uTitles;\nfloat bookGilt = 0.0;").replace("#include <color_fragment>", BOOK_FRAGMENT).replace("#include <emissivemap_fragment>", LIFT_GLOW)
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.85, bookGilt);\nroughnessFactor = mix(roughnessFactor, 0.34, bookGilt);");
+    }
+    if (variant === "cover") {
+      shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nattribute vec2 aCover;\nattribute float aPart;\nuniform vec4 uCoverPick;\nvarying vec4 vCover;\nvarying float vPart;\nvarying float vPicked;").replace("#include <begin_vertex>", COVER_VERTEX);
+      fragment = fragment.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying vec4 vCover;\nvarying float vPart;\nvarying float vPicked;\nuniform mediump sampler2DArray uCovers;").replace("#include <color_fragment>", COVER_FRAGMENT).replace("#include <emissivemap_fragment>", LIFT_GLOW);
     }
     if (variant === "onyx") {
       shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying vec2 vOnyx;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvOnyx = uv;");

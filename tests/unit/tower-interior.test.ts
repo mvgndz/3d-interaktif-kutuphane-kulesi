@@ -69,9 +69,10 @@ describe.each(every)("kat planı: $name", ({ profile, plan }) => {
     // Taş duvar, asansör ve oniks pano dışında kalan her göz raftır.
     expect(shelfBays.length).toBeGreaterThanOrEqual(12);
     const inside = (theta: number, { from, to }: { from: number; to: number }) => ((((theta - from) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) < to - from;
-    for (const { theta } of shelfBays) expect(inside(theta, wall.stone) || inside(theta, wall.lift)).toBe(false);
-    for (const { position } of anchors) {
-      expect(position.y).toBeGreaterThan(frame.y + 0.9);
+    for (const { theta } of shelfBays) expect(inside(theta, wall.stone) || inside(theta, wall.lift) || inside(theta, wall.onyx)).toBe(false);
+    for (const { position, kind } of anchors) {
+      // Sehpadaki seçki alçaktır; öteki kitaplar göz hizasındadır.
+      expect(position.y).toBeGreaterThan(frame.y + (kind === "table" ? 0.45 : 0.9));
       expect(position.y).toBeLessThan(frame.y + 2.2);
     }
   });

@@ -64,6 +64,9 @@ export function* addShelving(kit: Kit, plan: FloorPlan, plaques: readonly string
   addPlaques(kit, plan, plaques);
 }
 
+/** Gözün üstündeki plaka: her plaka kendi gözünü ve sağındakini adlandırır. */
+export const plaqueOfBay = (bay: number, plaques: readonly string[]): string | null => plaques[Math.floor(bay / 2) % Math.max(1, Math.min(plaques.length, PLAQUE_ROWS))] ?? null;
+
 /** Gerçek bölüm adları raflara eşit aralıkla dağılır; ad azsa tekrar eder ki her açıdan biri okunsun. */
 function addPlaques(kit: Kit, { frame, shelfBays }: FloorPlan, plaques: readonly string[]) {
   const names = plaques.slice(0, PLAQUE_ROWS);
@@ -106,13 +109,16 @@ export type BookCrowd = {
   count: number;
   matrices: Float32Array;
   colors: Float32Array;
-  /** x: tohum, y: Faz 4'te gerçek kitaba bırakılacak yer mi? */
+  /** x: tohum, y: sırt yazısının atlastaki sırası (1'den başlar, 0 yazısız). */
   details: Float32Array;
   /** Kanca kimliği → örneklerin dizindeki yeri. Gerçek kapak konunca bu kitaplar gizlenir. */
   slots: Record<string, number[]>;
+  /** Örneğin durduğu göz ve raf sırası. */
+  bays: number[];
+  rows: number[];
 };
 
-/** Raf kalabalığı: başlık taşımayan, boyu ve cildi değişen sırtlar. Satılan kitaplar Faz 4'te kancalara gelir. */
+/** Raf kalabalığı: başlık taşımayan, boyu ve cildi değişen sırtlar. Gerçek kitaplar sonra bunların yerine geçer (bkz. books/). */
 export function* layoutBooks(plan: FloorPlan, random: Random): Task<BookCrowd> {
   const { frame, shelfBays, furniture } = plan;
   const front = frame.core + SHELF_DEPTH;
@@ -121,6 +127,7 @@ export function* layoutBooks(plan: FloorPlan, random: Random): Task<BookCrowd> {
   const colors: number[] = [];
   const details: number[] = [];
   const slots: Record<string, number[]> = {};
+  const [bays, lines]: [number[], number[]] = [[], []];
   const [matrix, turn, position, scale, up, color] = [new Matrix4(), new Quaternion(), new Vector3(), new Vector3(), new Vector3(0, 1, 0), new Color()];
   const lean = new Quaternion();
   const forward = new Vector3(0, 0, 1);
@@ -158,11 +165,13 @@ export function* layoutBooks(plan: FloorPlan, random: Random): Task<BookCrowd> {
         colors.push(color.r, color.g, color.b);
         const anchor = (row === 2 || row === 3) && Math.abs(centre) < 0.19 ? `raf-${bay + 1}-${row + 1}` : null;
         if (anchor) (slots[anchor] ??= []).push(index);
-        details.push(random.next(), anchor ? 1 : 0);
+        details.push(random.next(), 0);
+        bays.push(bay);
+        lines.push(row);
         x += thickness + random.range(0.0005, 0.003) + tilt * 0.2;
       }
     }
     yield;
   }
-  return { count: matrices.length / 16, matrices: new Float32Array(matrices), colors: new Float32Array(colors), details: new Float32Array(details), slots };
+  return { count: matrices.length / 16, matrices: new Float32Array(matrices), colors: new Float32Array(colors), details: new Float32Array(details), slots, bays, rows: lines };
 }

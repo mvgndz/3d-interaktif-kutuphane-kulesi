@@ -1,4 +1,4 @@
-import { Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, type BufferGeometry, type Material, type MeshStandardMaterial } from "three";
+import { BoxGeometry, Color, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, type BufferGeometry, type Material, type MeshStandardMaterial } from "three";
 import { createArtTexture } from "../../props/art";
 import { addDome, createLightShaft } from "../../props/dome";
 import { addNook, addParcels, type Spinner } from "../../props/nook";
@@ -39,9 +39,11 @@ export type FloorInterior = {
   curtains: Curtain[];
   /** Faz 5: `power` canlandırılır. */
   fire: Fire;
-  /** Faz 4: kancaya gerçek kitap gelince o kancadaki süs kitapları gizlenir. Çatı katında raf yoktur. */
+  /** Raftaki ciltler. Gerçek kitaplar bunların yerine geçer (bkz. books/book-display.ts). Çatı katında raf yoktur. */
   books: InstancedMesh | null;
-  slots: BookCrowd["slots"];
+  crowd: BookCrowd;
+  /** Ön kapaklar; kitap listesi gelene dek boştur. */
+  covers: InstancedMesh;
   /** Tavan, kubbe ve avizeler; kat kesiti görünümünde tek hamlede gizlenir. */
   roofGroup: Group;
   /** Kesit kapağı; yalnızca kesit açılırken çizilir. */
@@ -77,6 +79,17 @@ function createBookGeometry(): BufferGeometry {
   geometry.setAttribute("position", new Float32BufferAttribute(p, 3));
   geometry.setAttribute("normal", new Float32BufferAttribute(n, 3));
   geometry.deleteAttribute("uv");
+  return geometry;
+}
+
+/** Ciltli kitap, ön yüzü okura dönük: 0 kapak, 1 bez (sırt ve arka), 2 sayfa kenarı. */
+function createCoverGeometry(capacity: number): BufferGeometry {
+  const geometry = new BoxGeometry(1, 1, 1).translate(0, 0.5, -0.5);
+  // BoxGeometry yüzleri: +x, -x, +y, -y, +z, -z; her biri dört köşe.
+  const parts = [2, 1, 2, 2, 0, 1].flatMap((part) => [part, part, part, part]);
+  geometry.setAttribute("aPart", new Float32BufferAttribute(parts, 1));
+  geometry.setAttribute("aCover", new InstancedBufferAttribute(new Float32Array(capacity * 2), 2));
+  geometry.clearGroups();
   return geometry;
 }
 
@@ -228,6 +241,12 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
     books.frustumCulled = false;
     group.add(books);
   }
+  const covers = new InstancedMesh(createCoverGeometry(plan.anchors.length), materials.covers, plan.anchors.length);
+  covers.name = "kapaklar";
+  covers.setColorAt(0, new Color());
+  covers.count = 0;
+  covers.frustumCulled = false;
+  group.add(covers);
   yield;
 
   const drapes = createCurtains(plan, materials.linen as MeshStandardMaterial);
@@ -240,9 +259,8 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
   let clock: number | null = null;
 
   return {
-    plan, group, roofGroup, cap, ladder, walkGrid, lighting, materials, fire, books,
+    plan, group, roofGroup, cap, ladder, walkGrid, lighting, materials, fire, books, covers, crowd,
     curtains: drapes.curtains,
-    slots: crowd.slots,
     update: (time, pixelScale) => {
       lighting.update(time);
       fire.update(time, pixelScale);
@@ -260,6 +278,8 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
       (special?.material as Material | undefined)?.dispose();
       books?.geometry.dispose();
       books?.dispose();
+      covers.geometry.dispose();
+      covers.dispose();
       lighting.uniforms.uShade.value?.dispose();
       drapes.dispose();
       fire.dispose();

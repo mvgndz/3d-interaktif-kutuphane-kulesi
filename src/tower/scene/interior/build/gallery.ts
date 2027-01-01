@@ -53,15 +53,15 @@ export function addStoneWall(kit: Kit, { frame, wall, design }: FloorPlan) {
 export function* addPedestals(kit: Kit, { frame, furniture }: FloorPlan): Task {
   const { y } = frame;
   const cable = { color: new Color(0.05, 0.045, 0.04) };
-  for (const { x, z, theta, height } of furniture.pedestals) {
+  for (const { x, z, theta, facing: front, height } of furniture.pedestals) {
     kit.matte.add(slab(0.4, 0.06, 0.4, 0.004), facing(x, y + 0.03, z, theta), { color: new Color(0.04, 0.036, 0.032) });
     kit.stone.add(slab(0.48, height - 0.08, 0.48, 0.012, 2), facing(x, y + 0.05 + (height - 0.08) / 2, z, theta), { turn: true });
     kit.brass.add(slab(0.5, 0.022, 0.5, 0.005), facing(x, y + height - 0.018, z, theta));
     // Ayak: geriye yatık levha ve önde alçak dudak.
-    const [out, base] = [new Vector3(Math.cos(theta), 0, Math.sin(theta)), y + height - 0.007];
-    kit.brass.add(slab(0.2, 0.3, 0.008, 0.003), facing(x - out.x * 0.05, base + 0.15, z - out.z * 0.05, theta, -0.2));
-    kit.brass.add(slab(0.24, 0.016, 0.1, 0.004), facing(x + out.x * 0.01, base + 0.008, z + out.z * 0.01, theta));
-    kit.brass.add(slab(0.24, 0.034, 0.008, 0.003), facing(x + out.x * 0.062, base + 0.017, z + out.z * 0.062, theta));
+    const [out, base] = [new Vector3(Math.cos(front), 0, Math.sin(front)), y + height - 0.007];
+    kit.brass.add(slab(0.2, 0.3, 0.008, 0.003), facing(x - out.x * 0.05, base + 0.15, z - out.z * 0.05, front, -0.2));
+    kit.brass.add(slab(0.24, 0.016, 0.1, 0.004), facing(x + out.x * 0.01, base + 0.008, z + out.z * 0.01, front));
+    kit.brass.add(slab(0.24, 0.034, 0.008, 0.003), facing(x + out.x * 0.062, base + 0.017, z + out.z * 0.062, front));
     // Kaidenin üstündeki dar açılı spot.
     const top = y + frame.height - 0.16;
     const drop = Math.min(1.58, frame.height - 2.45);

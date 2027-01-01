@@ -2,9 +2,9 @@
 
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
-import { BookCover } from "@/components/book/cover";
 import { Price } from "@/components/book/price";
 import { authorNames } from "@/modules/catalog/dto";
+import { SafeCover } from "../books/safe-cover";
 import type { TowerBook } from "../adapters/picks-logic";
 import { useTowerQuery } from "./use-books";
 
@@ -62,7 +62,7 @@ export function Picks({ title, note, trail, hasTaste, onOpen }: PicksProps) {
         {data?.books.map((book) => (
           <li key={book.id} className="border-t border-line first:border-0">
             <button type="button" onClick={() => onOpen(book)} className="group flex w-full items-start gap-4 py-3.5 text-left">
-              <BookCover book={book} decorative sizes="64px" className="w-14 shrink-0" />
+              <SafeCover book={book} decorative sizes="64px" className="w-14 shrink-0" />
               <span className="min-w-0 grow">
                 <span className="block font-serif text-[1.3rem] leading-tight font-semibold group-hover:text-brand">{book.title}</span>
                 <span className="mt-0.5 block text-sm text-muted">{authorNames(book)}{book.pageCount ? `, ${book.pageCount} sayfa` : ""}</span>
