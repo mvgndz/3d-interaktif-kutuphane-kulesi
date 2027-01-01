@@ -61,6 +61,7 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 | `walk/` | Birinci şahıs yürüyüş: çarpışma, yol bulma, radar, yürüyüş kolu, tuşlar |
 | `experiences/` | Deneyim panelleri, okuma masası çekmecesi, kütüphane pasaportu |
 | `audio/` | Sentezlenen ortam sesi ve kısa sesler; bütün ayarlar `audio/config.ts` içindedir |
+| `books/` | Gerçek kitaplar: kapak dokuları, raf yerleşimi, kitap seçimi, favoriler |
 | `ui/` | Kuleye ait arayüz; katman (z-index) tablosu `tower.css` başındadır |
 
 - **Katlar** kategori ağacından kurulur: altta lobi, üstünde en fazla beş kategori katı. Fazla kategori komşusuyla birleşir, az kategori alt kategorilerine ayrılır. En üstteki çatı katı (`isRoof`) başka katta olmayan bir koleksiyonu taşır; öyle bir koleksiyon yoksa çatı katı açılmaz. Kat kartındaki fiyat aralığı yayındaki kitaplardan hesaplanır. Kat verisi katalog önbelleğindedir; `expireCatalog()` kuleyi de yeniler.
@@ -75,6 +76,9 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
   | `/?kat=N&gorunum=kesit` | Katın kesiti |
   | `/?gorunum=cati` | Çatı katının kesiti |
   | `/?gorunum=giris` | Meydan ve ana giriş |
+  | `…&kitap=dava` | Üsttekilerden herhangi biri; okuma masasında o kitap açık |
+
+  Okuma masası kendi geçmiş kaydını açar: geri tuşu önce yalnızca masayı kapatır. Masa açıkken başka yere gidilirse bu kayıt silinir, geçmişte fazladan adım kalmaz.
 
 - **Kat içi iki biçimde durur.** Dışarıdan görünen kaba hâl bütün katlar için tek geometridir. Ayrıntılı kat (`scene/interior/`) yalnızca üzerine gelinince veya girilince kurulur, en çok iki tanesi bellekte kalır.
 - **Hazırlık karelere yayılır.** Kurulum üreteç işlevleridir (`Task`); `TaskQueue` kare başına birkaç milisaniye çalıştırır. Yeni ve uzun bir adım eklerken araya `yield` koyun. 8 ms'yi aşan dilimler tarayıcının başarım panelinde `kule:` adıyla görünür. Kat hazır değilse uçuş camın önünde bekler.
@@ -93,7 +97,7 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 | Kat kesiti | `FloorInterior.roofGroup`, `cap` | Tavan, kubbe ve avizeler tek hamlede kalkar; `cap` kesilen çekirdeğin üstünü kapatır |
 | Zaman | `interior/lighting.ts` içindeki `LIGHTING` | Lambaların, kubbenin ve huzmenin bütün renk ve şiddetleri |
 | Oda pinleri ve 360° oda | `rooms` | `title`, `text`, `bounds`, `pin`, `cameraPose360`, `defaultHeadingDeg`, isteğe bağlı `panoramaUrl` |
-| Faz 4, kitaplar | `anchors`; katın `slots` ve `books` alanları | Kaide, niş ve göz hizası raflardaki kitap yerleri; gerçek kapak gelince `slots` içindeki süs kitapları gizlenir |
+| Gerçek kitaplar | `anchors`; katın `crowd`, `books` ve `covers` alanları | Kaide, sehpa, niş ve göz hizası raflardaki ön kapak yerleri; süs ciltlerinin göz ve raf sırası |
 | Faz 5, perde | `FloorInterior.curtains[].gather` | 0 kapalı, 1 toplanmış; iki yan ayrı ağdır |
 | Faz 5, şömine | `FloorInterior.fire.power` | 0 kor, 1 olağan, 1.6 harlı |
 | Faz 5, lambalar | `lighting.uniforms.uSwitch` | Grup numaraları `interior/kit.ts` içindeki `SWITCH` |
@@ -109,6 +113,17 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 - **Gerçek panorama eklemek.** Dosyayı `public/` altına koyun ve `plan.ts` içinde odaya `panoramaUrl` verin. Dosya eşdikdörtgen (2:1) olmalı, ortası kuzeye (-Z) bakmalıdır. Dış adres kullanmayın, içerik güvenliği politikası engeller.
 - **Mini görseller** (`snapshots/studio.ts`) 320×180 çekilir ve günün dilimi değişince yenilenir. Ana kareyi bekletmemek için pikseller eşzamansız okunur, her karede en çok bir çekim yapılır.
 - **Renk ekrana yazılmadan süzülür.** Kabartma hesabı ender olarak tanımsız sayı (NaN) üretebilir. Tek bir tanımsız piksel, parlama ve yansıma üzerinden bütün kareyi karartır. Yeni bir ışıklı malzeme eklerken `SAFE_COLOR_GLSL` parçasını kullanın. `kule-kesit.spec.ts` katların karanlık kalmadığını denetler.
+
+### Gerçek kitaplar
+
+- **Veri.** `adapters/shelves.ts` rafı, aramayı, raf komşularını ve favori listesini okur; tarayıcı `/api/kule` ucunu kullanır (`tur=raf`, `ara`, `benzer`, `liste`, `kitap`). Raf yalnızca bulunulan kat için istenir. İstek düşerse raflar süs ciltleriyle kalır.
+- **Yerleşim** (`books/shelf-layout.ts`) saf bir işlevdir ve birim testlidir. Öne çıkanlar kaideye, sehpaya ve nişlere gelir; her kitap kendi bölümünün plakası altında durur. Rafta bir kitabın **stoğundan fazla kopyası dizilmez**; tükenen kitabın tek sergi kopyası kalır. Başlıksız ciltler süstür, seçilemez. Aynı liste her açılışta aynı yere dizilir.
+- **Kapaklar** (`books/cover-manager.ts`) tek bir doku dizisindedir (`DataArrayTexture`, en çok 64 katman). Bir kattaki bütün ön kapaklar tek çizim çağrısıdır ve bellek kapak sayısıyla büyümez. Dizi dolunca en eski kapak katmanını bırakır; ekrandaki katın kapakları sabittir. Görseller `/_next/image` üzerinden 256 (dokunmatikte 192) piksel gelir, karede en çok iki kapak yüklenir.
+- **Görseli olmayan veya açılamayan kitap** gerçek adı, yazarı ve kapak rengiyle bez cilt alır (`books/cover-art.ts`). Çekmece ve listelerde aynı işi `SafeCover` yapar.
+- **Sırtlar** yeni nesne değildir: gerçek kitap, kalınlığı en yakın süs ciltlerinin yerine geçer. Adlar katta tek bir yazı atlasındadır (ilk 50 kitap).
+- **Seçim önceliği** (`TowerWorld.aim`): oda pinleri DOM öğesi olduğu için her zaman üsttedir; tematik köşe ve sürpriz masası kitaptan önce gelir; merdiven ve kat rehberi yalnızca kitabın önündeyse. Ekranda 15 pikselden küçük kapak ve 5 pikselden ince sırt seçilemez, bu yüzden kesite uzaktan bakarken kazara kitap yakalanmaz.
+- **"Rafta Göster"** `Place.book` ile istenir; sahne kitabın yerini kendi bulur. Kitap, koleksiyon katında değil kendi kategorisinin katında gösterilir.
+- **Favoriler** `books/favorites.ts` içindeki `favoritesAdapter` arkasındadır ve `localStorage` içinde `ms_favoriler` anahtarında durur. Yalnızca kimlik saklanır; fiyat ve stok her açılışta veritabanından okunur. Hesaba bağlı tabloya geçmek için yalnızca bu nesneyi değiştirin.
 
 ### Temalar ve deneyimler
 

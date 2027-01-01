@@ -45,7 +45,7 @@ export function FavoritesPanel({ onPassport, onShow, onOpen, onToggle, onClose }
               <HeartButton id={book.id} title={book.title} onToggle={onToggle} />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              {book.level !== null && <button type="button" onClick={() => onShow(book)} aria-label={`${book.title}: rafta göster`} className="kule-kagit-dugme"><LibraryBig aria-hidden className="size-4" />Rafta Göster</button>}
+              {book.level !== null && <button type="button" onClick={() => onShow(book)} className="kule-kagit-dugme"><LibraryBig aria-hidden className="size-4" />Rafta Göster<span className="sr-only">{book.title}</span></button>}
               {book.stock > 0 && <AddToCart bookId={book.id} title={book.title} size="sm" />}
             </div>
           </li>

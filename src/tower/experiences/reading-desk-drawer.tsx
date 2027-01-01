@@ -29,7 +29,7 @@ function ShelfMates({ id, onBook }: { id: string; onBook: (book: FoundBook) => v
   const { data, isLoading, hasFailed, retry } = useTowerQuery<{ books: FoundBook[] }>(`tur=benzer&kitap=${id}`);
   const strip = useRef<HTMLElement>(null);
   // Şerit açılınca, kısa ekranda da görünür yere gelir.
-  useEffect(() => strip.current?.scrollIntoView({ block: "center" }), [data]);
+  useEffect(() => { void strip.current?.scrollIntoView({ block: "center" }); }, [data]);
   return (
     <section ref={strip} aria-label="Aynı raftaki benzerleri" aria-busy={isLoading} className="mt-3">
       {hasFailed && <p role="alert">Kitaplar yüklenemedi. <button type="button" onClick={retry} className="font-semibold text-brand underline underline-offset-4">Yeniden dene</button></p>}

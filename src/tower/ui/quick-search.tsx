@@ -89,8 +89,8 @@ export function QuickSearch({ onShow, onInspect, onClose }: Props) {
                   {book.level !== null && <span className="kule-kat-rozeti max-sm:hidden">Kat {book.level} · {book.categories[0] ?? book.floor}</span>}
                 </button>
                 <span className="flex shrink-0 gap-1.5 max-sm:flex-col">
-                  {book.level !== null && <button type="button" onClick={() => onShow(book)} aria-label={`${book.title}: rafta göster`} className="kule-dugme kule-dugme-dolu"><LibraryBig aria-hidden className="size-4" />Rafta Göster</button>}
-                  <button type="button" onClick={() => onInspect(book)} aria-label={`${book.title}: hızlı incele`} className="kule-dugme"><BookOpen aria-hidden className="size-4" />Hızlı İncele</button>
+                  {book.level !== null && <button type="button" onClick={() => onShow(book)} className="kule-dugme kule-dugme-dolu"><LibraryBig aria-hidden className="size-4" />Rafta Göster<span className="sr-only">{book.title}</span></button>}
+                  <button type="button" onClick={() => onInspect(book)} className="kule-dugme"><BookOpen aria-hidden className="size-4" />Hızlı İncele<span className="sr-only">{book.title}</span></button>
                 </span>
               </li>
             ))}

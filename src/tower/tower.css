@@ -458,6 +458,11 @@
 
 /* Yatay tutulan telefon: yükseklik az olduğundan satırlar yan yana gelir, kat planı ve oda açık kalır. */
 @media (height < 32rem) and (width >= 48rem) {
+  /* Yan panel alttaki şeridin yerini de alır; üst bar açık kalır. */
+  .kule[data-iceride] .kule-yan { bottom: 0.75rem; }
+  .kule:has(.kule-yan) :is(.kule-saat, .kule-serit) { visibility: hidden; }
+  .kule-kagit > header { padding-block: 0.7rem 0.25rem; }
+  .kule-kagit > footer { padding-block: 0.5rem; }
   .kule-karsilama { gap: 0.7rem; }
   .kule-karsilama > div:first-child { flex-direction: column; align-items: stretch; gap: 0.7rem; }
   .kule-karsilama h2 { max-width: none; font-size: 2rem; }

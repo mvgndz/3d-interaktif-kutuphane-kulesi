@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
 const [FLOOR, VIEW, BOOK] = ["kat", "gorunum", "kitap"];
 /** Bu geçmiş kaydını kule mi ekledi? Eklediyse çıkarken geri gidilir, geçmişte fazladan adım kalmaz. */
@@ -51,7 +51,30 @@ export function addressOf(view: TowerView, roofLevel: number | null, current = "
   return query ? `/?${query}` : "/";
 }
 
-const marked = (key: string = MARK) => Boolean((window.history.state as Record<string, unknown> | null)?.[key]);
+type Marks = { [MARK]?: boolean; [DESK]?: boolean };
+/**
+ * Kulenin yazdığı adresler ve işaretleri. Next.js, sunucu eylemi (sepete ekleme) sonrasında `history.state` içeriğini
+ * baştan yazar; işaretin aslı bu yüzden burada, yedeği sayfa yenilense de kalsın diye geçmiş kaydındadır.
+ */
+const notes = new Map<string, Marks>();
+const marked = (key: keyof Marks = MARK) => Boolean(notes.get(window.location.search)?.[key] ?? (window.history.state as Marks | null)?.[key]);
+
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((listener) => listener());
+/** Adres doğrudan tarayıcıdan okunur: geri tuşu, sunucudan gelecek yanıtı beklemeden görünümü değiştirir. */
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("popstate", listener);
+  };
+};
+function write(how: "pushState" | "replaceState", url: string, marks: Marks) {
+  window.history[how](marks, "", url);
+  notes.set(window.location.search, marks);
+  notify();
+}
 
 /** Masanın geçmiş kaydı varsa önce ondan çıkar, sonra işi yapar. Böylece geçmişte fazladan adım birikmez. */
 function afterDesk(then: () => void) {
@@ -66,7 +89,12 @@ function afterDesk(then: () => void) {
  * Kanonik adres "/" olarak kalır, sunucu aynı sayfayı çizer.
  */
 export function useTowerAddress(floorCount: number, roofLevel: number | null) {
-  const params = useSearchParams();
+  // Sunucuda ve hidrasyonda Next.js'in bildiği adres; sonra tarayıcının adresi.
+  const initial = useSearchParams().toString();
+  const query = useSyncExternalStore(subscribe, () => window.location.search.slice(1), () => initial);
+  // Logo gibi bir bağlantıyla aynı sayfaya gidilirse `popstate` gelmez.
+  useEffect(notify, [initial]);
+  const params = useMemo(() => new URLSearchParams(query), [query]);
   const view = useMemo(() => parseView(params, floorCount, roofLevel), [params, floorCount, roofLevel]);
   const isHero = view.scene === "hero";
 
@@ -74,13 +102,13 @@ export function useTowerAddress(floorCount: number, roofLevel: number | null) {
 
   const go = useCallback((next: TowerView) => afterDesk(() => {
     const url = addressOf(next, roofLevel, window.location.search);
-    if (isHero) window.history.pushState({ [MARK]: true }, "", url);
-    else window.history.replaceState({ [MARK]: marked() }, "", url);
+    if (isHero) write("pushState", url, { [MARK]: true });
+    else write("replaceState", url, { [MARK]: marked() });
   }), [isHero, roofLevel]);
 
   const leave = useCallback(() => afterDesk(() => {
     if (marked()) window.history.back();
-    else window.history.replaceState(null, "", addressOf(HERO, roofLevel, window.location.search));
+    else write("replaceState", addressOf(HERO, roofLevel, window.location.search), {});
   }), [roofLevel]);
 
   /** Kitabı okuma masasına koyar. Masadan kitaba geçiş aynı kaydı değiştirir. */
@@ -89,8 +117,7 @@ export function useTowerAddress(floorCount: number, roofLevel: number | null) {
     const isOpen = parseBook(query) !== null;
     query.set(BOOK, slug);
     const state = { [MARK]: marked(), [DESK]: !isOpen || marked(DESK) };
-    if (isOpen) window.history.replaceState(state, "", `/?${query}`);
-    else window.history.pushState(state, "", `/?${query}`);
+    write(isOpen ? "replaceState" : "pushState", `/?${query}`, state);
   }, []);
 
   const closeBook = useCallback(() => {
@@ -100,12 +127,12 @@ export function useTowerAddress(floorCount: number, roofLevel: number | null) {
     // Doğrudan bağlantıyla açılmış masa: geri gidilecek kayıt yoktur, adres sadeleşir.
     query.delete(BOOK);
     const text = query.toString();
-    window.history.replaceState({ [MARK]: marked() }, "", text ? `/?${text}` : "/");
+    write("replaceState", text ? `/?${text}` : "/", { [MARK]: marked() });
   }, []);
 
   /** Klasik görünüme geçerken: kule bilgisi adreste kalmaz. */
   const clear = useCallback(() => {
-    if (!isHero || parseBook(new URLSearchParams(window.location.search))) window.history.replaceState(null, "", addressOf(HERO, roofLevel, window.location.search));
+    if (!isHero || parseBook(new URLSearchParams(window.location.search))) write("replaceState", addressOf(HERO, roofLevel, window.location.search), {});
   }, [isHero, roofLevel]);
 
   return { view, book, go, leave, clear, openBook, closeBook };

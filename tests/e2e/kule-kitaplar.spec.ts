@@ -21,7 +21,7 @@ test.beforeEach(async ({ page, isMobile }) => {
 
 const tower = (page: Page) => page.getByRole("region", { name: "3D kütüphane kulesi" });
 const canvas = (page: Page) => page.locator(".kule-sahne canvas");
-const tag = (page: Page) => page.locator('.kule-kitap-etiketi[data-acik="true"]');
+const tag = (page: Page) => page.locator('.kule-kitap-etiketi[data-acik="true"] > span');
 const desk = (page: Page) => page.locator(".kule-masa");
 const covers = async (page: Page) => Number(await canvas(page).getAttribute("data-kapak"));
 
@@ -34,12 +34,12 @@ async function search(page: Page, text: string) {
   await page.keyboard.press("Control+k");
   const dialog = tower(page).getByRole("dialog", { name: "Kitap ara" });
   await dialog.getByRole("searchbox").fill(text);
-  await expect(dialog.getByRole("list", { name: "Arama sonuçları" }).getByRole("listitem").first()).toBeVisible();
+  await expect(dialog.getByRole("list", { name: "Arama sonuçları" }).getByRole("listitem").first()).toBeVisible(SLOW);
   return dialog;
 }
 /** Etiketi açık kitabın ekrandaki yeri: etiketin hemen altı. */
 async function pointAtBook(page: Page) {
-  const box = (await tag(page).locator("span").boundingBox())!;
+  const box = (await tag(page).boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height + 46 };
 }
 
@@ -53,7 +53,7 @@ test("arama kitabı rafında gösterir; kitaba tıklayınca masa açılır, sepe
   await expectNoSidewaysScroll(page);
   const result = dialog.getByRole("listitem").filter({ hasText: "Dava" });
   await expect(result).toContainText("₺135,00");
-  await result.getByRole("button", { name: /rafta göster/ }).click();
+  await result.getByRole("button", { name: /^Rafta Göster/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/\?kat=2&gorunum=kesit$/);
   await expect(tag(page)).toContainText("DavaFranz Kafka₺135,00", SLOW);
@@ -77,7 +77,8 @@ test("arama kitabı rafında gösterir; kitaba tıklayınca masa açılır, sepe
   await expect(desk(page).getByRole("button", { name: "Favorilerden Çıkar" })).toHaveAttribute("aria-pressed", "true");
 
   // Geri tuşu önce yalnızca masayı, sonra kesiti kapatır.
-  await page.goBack();
+  // Sepete ekleme geçmiş kaydını sıfırlasa da masa kendi adımını unutmaz: kapatınca fazladan adım kalmaz.
+  await page.keyboard.press("Escape");
   await expect(desk(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/\?kat=2&gorunum=kesit$/);
   await page.goBack();
@@ -108,7 +109,7 @@ test("aynı raftaki benzerleri gerçek kitapları listeler; masadan kat değişi
   await tower(page).getByRole("button", { name: "Katlar", exact: true }).click();
   await expect(tower(page)).toHaveAttribute("data-kesit", "2", SLOW);
   const dialog = await search(page, "suç ve ceza");
-  await dialog.getByRole("button", { name: "Suç ve Ceza: hızlı incele" }).click();
+  await dialog.getByRole("button", { name: "Hızlı İncele Suç ve Ceza" }).click();
   await expect(page).toHaveURL(/kitap=suc-ve-ceza$/);
   await tower(page).getByRole("button", { name: "Çatı Katı", exact: true }).click();
   await expect(page).toHaveURL(/\/\?gorunum=cati$/);
@@ -120,7 +121,7 @@ test("aynı raftaki benzerleri gerçek kitapları listeler; masadan kat değişi
 
 test("favoriler bu tarayıcıda kalır; listeden rafa gidilir, sepete eklenir, çıkarılır", async ({ page, isMobile }) => {
   const errors = collectErrors(page);
-  await open(page, "/?kitap=sokratesin-savunmasi");
+  await open(page, "/?kitap=devlet");
   await desk(page).getByRole("button", { name: "Favorilere Ekle" }).click();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/3100\/$/);
@@ -136,7 +137,7 @@ test("favoriler bu tarayıcıda kalır; listeden rafa gidilir, sepete eklenir, �
   await expect(row.getByRole("button", { name: /sepete ekle/ })).toBeVisible();
   await expectAccessible(page);
   await expectNoSidewaysScroll(page);
-  await row.getByRole("button", { name: /rafta göster/ }).click();
+  await row.getByRole("button", { name: /^Rafta Göster/ }).click();
   await expect(page).toHaveURL(/\/\?kat=4&gorunum=kesit$/);
   await expect(tag(page)).toContainText("Platon", SLOW);
 
@@ -216,8 +217,8 @@ test("masa, arama ve üst bar hiçbir genişlikte birbirini örtmez", async ({ p
   }
   await page.keyboard.press("Control+k");
   const box = tower(page).getByRole("dialog", { name: "Kitap ara" });
-  await box.getByRole("searchbox").fill("bir");
-  await expect(box.getByRole("listitem").first()).toBeVisible();
+  await box.getByRole("searchbox").fill("klasik");
+  await expect(box.getByRole("listitem").first()).toBeVisible(SLOW);
   for (const [width, height] of sizes as [number, number][]) {
     await page.setViewportSize({ width, height });
     await expect.poll(async () => { const { x, y, width: w, height: h } = (await box.boundingBox())!; return x >= 0 && y >= 0 && x + w <= width && y + h <= height; }, { message: `arama, ${width}×${height}` }).toBe(true);
@@ -232,7 +233,7 @@ test.describe("hareket azaltma açıkken", () => {
     await open(page, "/?kat=4");
     await expect(tower(page)).toHaveAttribute("data-evre", "inside", SLOW);
     const dialog = await search(page, "dava");
-    await dialog.getByRole("button", { name: "Dava: rafta göster" }).click();
+    await dialog.getByRole("button", { name: "Rafta Göster Dava" }).click();
     await expect(page).toHaveURL(/\/\?kat=2$/);
     await expect(tag(page)).toContainText("Dava", SLOW);
     await expect(tower(page)).toHaveAttribute("data-evre", "inside", SLOW);

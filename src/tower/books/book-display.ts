@@ -6,6 +6,7 @@ import { clothTone, paintSpineTitles, SPINE_TITLES } from "./cover-art";
 import type { CoverManager } from "./cover-manager";
 import { arrangeShelf, hashOf, type ShelfLayout } from "./shelf-layout";
 
+const TAU = Math.PI * 2;
 const UP = new Vector3(0, 1, 0);
 const SIDE = new Vector3(1, 0, 0);
 /** Kapağın ölçüsü ve geriye yatma açısı; duruş yerine göre. */
@@ -30,7 +31,7 @@ export function coverMatrix({ id, kind, position, yaw }: BookAnchor, out = new M
 /** Kitabın bakılacak yeri: merkezi ve okura dönük yönü. */
 export type BookSpot = { id: string; kind: BookAnchor["kind"] | "spine"; centre: Vector3; normal: Vector3 };
 export type Pick = { id: string; mesh: "cover" | "spine"; instance: number; top: Vector3; distance: number };
-type Target = { id: string; mesh: Pick["mesh"]; instance: number; kind: BookSpot["kind"]; inverse: Matrix4; centre: Vector3; normal: Vector3; top: Vector3; /** Ekranda en az kaç piksel görünmesi gerektiği buradan hesaplanır. */ size: number };
+type Target = { id: string; mesh: Pick["mesh"]; instance: number; kind: BookSpot["kind"]; inverse: Matrix4; centre: Vector3; normal: Vector3; top: Vector3; /** Ekranda en az kaç piksel görünmesi gerektiği buradan hesaplanır. */ size: number; isBehindBar: boolean };
 
 /** Ekranda bundan küçük görünen kitap seçilemez: kesite uzaktan bakarken kazara kitap yakalanmaz. */
 const MIN_PIXELS = { cover: 15, spine: 5 };
@@ -51,11 +52,14 @@ export class BookDisplay {
     this.layout = arrangeShelf(plan, crowd, plaques, books);
     this.faceIds = this.layout.faces.map(({ book }) => books[book]!.id);
     const matrix = new Matrix4();
+    const { bar } = plan.furniture;
     const add = (id: string, kind: BookSpot["kind"], instance: number) => {
       const centre = new Vector3(0, 0.5, 0).applyMatrix4(matrix);
       const normal = new Vector3().setFromMatrixColumn(matrix, 2).normalize();
       const size = new Vector3().setFromMatrixColumn(matrix, kind === "spine" ? 0 : 1).length();
-      this.targets.push({ id, kind, mesh: kind === "spine" ? "spine" : "cover", instance, inverse: matrix.clone().invert(), centre, normal, size, top: new Vector3(0, 1, 0).applyMatrix4(matrix) });
+      const turn = Math.atan2(centre.z, centre.x) - bar.from;
+      const isBehindBar = !plan.design.isRoof && ((turn % TAU) + TAU) % TAU < bar.to - bar.from;
+      this.targets.push({ id, isBehindBar, kind, mesh: kind === "spine" ? "spine" : "cover", instance, inverse: matrix.clone().invert(), centre, normal, size, top: new Vector3(0, 1, 0).applyMatrix4(matrix) });
     };
 
     this.layout.faces.forEach(({ anchor, book }, i) => {
@@ -150,9 +154,10 @@ export class BookDisplay {
     }
   }
 
-  /** Kitabın en iyi görüldüğü yer: önce vitrin, yoksa sırtı. */
+  /** Kitabın en iyi görüldüğü yer: önce önü açık vitrin, sonra sırtı; barın arkası ve sehpa en son. */
   spotOf(id: string): (BookSpot & Pick) | null {
-    const target = this.targets.find((item) => item.id === id && item.mesh === "cover" && item.kind !== "table") ?? this.targets.find((item) => item.id === id);
+    const rank = ({ kind, mesh, isBehindBar }: Target) => (isBehindBar ? 4 : 0) + (kind === "table" ? 3 : mesh === "spine" ? 1 : 0);
+    const target = this.targets.filter((item) => item.id === id).toSorted((a, b) => rank(a) - rank(b))[0];
     return target ? { id, kind: target.kind, centre: target.centre, normal: target.normal, mesh: target.mesh, instance: target.instance, top: target.top, distance: 0 } : null;
   }
 
