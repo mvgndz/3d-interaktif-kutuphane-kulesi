@@ -15,7 +15,7 @@ export function FloorCard({ ref, floor }: { ref: RefObject<HTMLDivElement | null
           {floor && (
             <>
               <small>Kat seç</small>
-              <p><b>{floor.level}</b><span>{floor.name}</span></p>
+              <p><b>{floor.isRoof ? "Ç" : floor.level}</b><span>{floor.name}</span></p>
               <em>{floorFacts(floor)}</em>
               {floor.priceRange && <em className="tabular-nums">{priceSpan(floor.priceRange)}</em>}
             </>
