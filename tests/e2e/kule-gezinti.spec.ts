@@ -107,7 +107,8 @@ test("dokunmatik kol yürütür, yan panel açılınca kalkar", async ({ page, i
   await expectNoSidewaysScroll(page);
   // İpucu çubuğu sekmelerin ve kat menüsünün altında durur.
   const hint = (await page.locator('.kule-ipuclari[data-acik="true"]').boundingBox())!;
-  for (const button of await page.locator(".kule-ust button").all()) {
+  // Dar ekranda gizlenen favori simgesinin yeri yoktur; yalnızca görünen düğmeler ölçülür.
+  for (const button of await page.locator(".kule-ust button:visible").all()) {
     const { y, height } = (await button.boundingBox())!;
     expect(y + height).toBeLessThanOrEqual(hint.y + 1);
   }
