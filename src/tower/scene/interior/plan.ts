@@ -32,18 +32,25 @@ export type Portal = { x: number; y: number; z: number; normal: Point; /** Kayı
 export type HotspotId = "tema" | "surpriz" | "rehber" | "merdiven";
 export type Hotspot = { id: HotspotId; label: string; position: { x: number; y: number; z: number }; radius: number; stand: Point };
 
-/** Deneyim köşesi. Sonraki aşamada 360° oda görünümü bu veriden açılır. */
-export type Nook = {
-  id: "kose" | "surpriz";
-  theme: ThemeId | "universal_blind_date";
-  label: string;
+/**
+ * Katın gezilebilir odaları. Kesitteki numaralı pinler, mini görseller ve 360° görünüm bu veriden açılır.
+ */
+export type RoomId = "salon" | "kose" | "galeri" | "loca" | "surpriz" | "bar";
+export type Room = {
+  id: RoomId;
+  title: string;
+  text: string;
   bounds: Range & { inner: number; outer: number };
+  /** Kesitteki numaranın durduğu yer. */
+  pin: { x: number; y: number; z: number };
   cameraPose360: { x: number; y: number; z: number };
   /** 0 kuzey (-Z), saat yönünde. */
   defaultHeadingDeg: number;
-  /** Yerel panorama görseli; yokken sahnenin kendisi çizilir. */
+  /** Yerel eşdikdörtgen görsel; yokken odanın kendisi canlı çizilir. */
   panoramaUrl?: string;
 };
+/** Pusula açısı: 0 kuzey (-Z), saat yönünde. */
+export const headingOf = (dx: number, dz: number) => ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
 
 export type Placement = Point & { phi: number; radius: number; theta: number };
 export type FloorPlan = {
@@ -57,11 +64,15 @@ export type FloorPlan = {
   anchors: BookAnchor[];
   waypoints: Waypoint[];
   hotspots: Hotspot[];
-  nooks: Nook[];
+  /** Sırası pin numarasıdır. */
+  rooms: Room[];
   theme: ThemeId;
-  nook: NookLayout;
+  /** Çatı katında tematik köşe yoktur. */
+  nook: NookLayout | null;
+  /** Çatı köşkünün yarıçapı; kapalı katlarda yoktur. */
+  pavilion?: number;
   /** Kitaplık duvarının taş kaplı ve asansörlü bölümleri (dünya açısı); kalan her yer raftır. */
-  wall: { stone: Range; lift: Range };
+  wall: { stone: Range; lift: Range; /** Salona bakan oniks pano. */ onyx: Range };
   shelfBays: { theta: number; zone: ZoneId }[];
   furniture: {
     fire: Placement & { outer: number };
@@ -80,6 +91,8 @@ export type FloorPlan = {
     tables: [Placement, Placement];
     parcels: Placement;
   };
+  /** Yalnızca çatı katında. */
+  roof?: { piano: Placement; bench: Placement; basin: Placement & { rim: number }; stools: Placement[]; olives: Placement[] };
 };
 export type Range = { from: number; to: number };
 
@@ -88,6 +101,8 @@ export const PARCEL_TABLE = { radius: 0.44, height: 0.76 };
 /** Kayar merdivenin dinlenme açısından iki yana gidebildiği pay (radyan). */
 export const LADDER_TRAVEL = 0.16;
 const LADDER_PHI = 194;
+/** Oniks panonun yarı genişliği (derece). */
+const ONYX_HALF = 16.5;
 /** Galeri ile kitaplıkların arasındaki boş cam kenarı. */
 const NOOK_PHI = 167;
 const PORTAL_HEIGHT = 1.92;
@@ -96,8 +111,12 @@ export const CURTAIN_DEPTH = 0.24;
 
 export const ZONE_LABELS: Record<ZoneId, string> = { salon: "Okuma Salonu", bar: "Kahve ve Plak Köşesi", galeri: "Traverten Galeri", kitaplik: "Kitaplıklar", loca: "Perdeli Loca", rehber: "Kat Rehberi" };
 
+/** Çatı katında aynı bölgelerin adları. */
+export const ROOF_LABELS: Record<ZoneId, string> = { ...ZONE_LABELS, salon: "Piyano Salonu", bar: "Teras Okuma Barı", galeri: "Yansıma Terası", loca: "Özel Seçki Locası" };
+export const zoneLabel = (zone: ZoneId, isRoof: boolean) => (isRoof ? ROOF_LABELS : ZONE_LABELS)[zone];
+
 /** Sıralı dünya aralığı; ayna planda uçlar yer değiştirir. */
-function range(frame: FloorFrame, from: number, to: number): Range {
+export function range(frame: FloorFrame, from: number, to: number): Range {
   const [a, b] = [frame.theta(deg(from)), frame.theta(deg(to))];
   return a < b ? { from: a, to: b } : { from: b, to: a };
 }
@@ -109,7 +128,7 @@ const contains = ({ from, to }: Range, theta: number, margin = 0) => {
   return inside > margin && inside < to - from - margin;
 };
 
-function findPortal(profile: TowerProfile, frame: FloorFrame, design: FloorDesign): Portal {
+export function findPortal(profile: TowerProfile, frame: FloorFrame, design: FloorDesign): Portal {
   const y = frame.y + PORTAL_HEIGHT;
   const twist = profile.twist(y);
   // Lobi kapısının sağ kanadı; üst katlarda kolun ucundan salonun boş yanına kayan levha.
@@ -188,11 +207,11 @@ export function createFloorPlan(profile: TowerProfile, level: number, theme: The
   const roomDepth = nookBack - inner;
   const parcels = place(293, along(293) - PARCEL_TABLE.radius - 0.16);
 
-  const wall = { stone: range(frame, 84, 156), lift: range(frame, 298, 314) };
+  const wall = { stone: range(frame, 84, 156), lift: range(frame, 298, 314), onyx: range(frame, 4 - ONYX_HALF, 4 + ONYX_HALF) };
   const zoneOf = (phi: number): ZoneId => (phi >= 320 || phi < 44 ? "salon" : phi < 80 ? "bar" : phi < 164 ? "galeri" : phi < 206 ? "kitaplik" : phi < 288 ? "loca" : "rehber");
   const shelfBays = Array.from({ length: SHELF_BAYS }, (_, i) => ((i + 0.5) / SHELF_BAYS) * TAU)
     // Taş kaplama ve asansör kapısıyla çakışan göz açılmaz.
-    .filter((theta) => [-1, 0, 1].every((side) => [wall.stone, wall.lift].every((part) => !contains(part, theta + (side * Math.PI) / SHELF_BAYS, 0.012))))
+    .filter((theta) => [-1, 0, 1].every((side) => [wall.stone, wall.lift, wall.onyx].every((part) => !contains(part, theta + (side * Math.PI) / SHELF_BAYS, 0.012))))
     .map((theta) => ({ theta, zone: zoneOf((((design.hand * (theta - frame.theta(0))) / TAU) * 360 + 720) % 360) }));
 
   const wallYaw = (theta: number) => Math.PI / 2 - theta;
@@ -215,13 +234,13 @@ export function createFloorPlan(profile: TowerProfile, level: number, theme: The
     return { id, label: id === "kose" ? THEMES[theme].nook : id === "surpriz" ? "Sürpriz Kitap Masası" : ZONE_LABELS[id], isMain, phi: from.phi, radius: from.radius, position: { x: from.x, y: y + (eye[2] ?? EYE_HEIGHT), z: from.z }, target: { x: to.x, y: y + target[2], z: to.z } };
   };
   const mid = (phi: number, share: number) => inner + (along(phi) - inner) * share;
+  const pinAt = (phi: number, share: number) => { const { x, z } = place(phi, mid(phi, share)); return { x, z }; };
 
   const nookEye = Math.max(inner + 0.42, nookBack - 2.75);
   const [themeStand, parcelStand] = [nookAt(0, Math.min(theme === "philosophy" ? 1.5 : 1.82, roomDepth - 0.36)), place(293, parcels.radius - PARCEL_TABLE.radius - 0.46)];
   const nookCentre = nookAt(0, theme === "mystery" ? 0.5 : 0.7);
-  const nookOf = (id: Nook["id"], kind: Nook["theme"], label: string, eye: Point, target: Point, bounds: Nook["bounds"]): Nook => ({
-    id, theme: kind, label, bounds, cameraPose360: { x: eye.x, y: y + EYE_HEIGHT, z: eye.z },
-    defaultHeadingDeg: (Math.atan2(target.x - eye.x, eye.z - target.z) * 180) / Math.PI,
+  const roomOf = (id: RoomId, title: string, text: string, eye: Point, target: Point & { y: number }, pin: Room["pin"], bounds: Room["bounds"]): Room => ({
+    id, title, text, bounds, pin, cameraPose360: { x: eye.x, y: y + EYE_HEIGHT, z: eye.z }, defaultHeadingDeg: headingOf(target.x - eye.x, target.z - eye.z),
   });
   const ladder = frame.theta(deg(LADDER_PHI));
 
@@ -267,9 +286,11 @@ export function createFloorPlan(profile: TowerProfile, level: number, theme: The
       { id: "rehber", label: "Kat Rehberi · Kat Seç", position: { x: console.x, y: y + 0.85, z: console.z }, radius: 0.5, stand: place(300, inner + 1.5) },
       { id: "merdiven", label: "Kütüphane Merdiveni · Kaydır", position: { x: Math.cos(ladder) * (inner + 0.35), y: y + 1.5, z: Math.sin(ladder) * (inner + 0.35) }, radius: 0.5, stand: place(LADDER_PHI, inner + 1.25) },
     ],
-    nooks: [
-      nookOf("kose", theme, THEMES[theme].nook, themeStand, nookCentre, { ...range(frame, 156, 178), inner, outer: nookBack }),
-      nookOf("surpriz", "universal_blind_date", "Sürpriz Kitap Masası", parcelStand, parcels, { ...range(frame, 288, 298), inner, outer: along(293) }),
+    rooms: [
+      roomOf("salon", "Okuma Salonu", "Yanan şömine, kıvrımlı koltuk ve arkadan aydınlanan oniks duvar.", place(-31, mid(-31, 0.44)), { ...fire, y }, { x: fire.x, y: y + 1.35, z: fire.z }, { ...range(frame, -40, 44), inner, outer: along(0) }),
+      roomOf("kose", THEMES[theme].nook, THEMES[theme].text, themeStand, { ...nookCentre, y }, { x: nookCentre.x, y: y + 1.75, z: nookCentre.z }, { ...range(frame, 156, 178), inner, outer: nookBack }),
+      roomOf("galeri", "Traverten Galeri", "Kaideler, ışıklı nişler ve üç yandan şehir.", place(112, mid(112, 0.5)), { ...place(138, mid(138, 0.55)), y }, { ...pinAt(122, 0.56), y: y + 1.75 }, { ...range(frame, 80, 164), inner, outer: along(120) }),
+      roomOf("loca", "Perdeli Loca", "Divan, pirinç teleskop ve keten perdenin ardındaki ufuk.", place(218, mid(218, 0.42)), { ...place(246, daybed.radius), y }, { ...pinAt(238, 0.66), y: y + 1.5 }, { ...range(frame, 206, 288), inner, outer: along(240) }),
     ],
     furniture: { fire, sofa, chairs, bar, pedestals, daybed, telescope, curtains, console, plants, lamps, tables, parcels, ladder },
   };

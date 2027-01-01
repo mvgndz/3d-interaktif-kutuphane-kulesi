@@ -1,11 +1,10 @@
 import { AdditiveBlending, ShaderMaterial } from "three";
-import { graded, toVector } from "../palette";
 import { NOISE_GLSL, OUTPUT_GLSL, SCENE_GLSL, type SceneUniforms } from "./common";
 
 /** Bütün binalar tek InstancedMesh; pencereler gerçek metre ölçüsünde gölgelendiricide açılır. */
 export const createCityMaterial = (uniforms: SceneUniforms) =>
   new ShaderMaterial({
-    uniforms: { ...uniforms, uFacade: { value: toVector(graded("#1a2538")) } },
+    uniforms,
     vertexShader: /* glsl */ `
       attribute vec2 aStyle;
       varying vec3 vWorld;
@@ -29,7 +28,6 @@ export const createCityMaterial = (uniforms: SceneUniforms) =>
     fragmentShader: /* glsl */ `
       ${SCENE_GLSL}
       ${NOISE_GLSL}
-      uniform vec3 uFacade;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec2 vFace;
@@ -39,8 +37,14 @@ export const createCityMaterial = (uniforms: SceneUniforms) =>
         float seed = vStyle.x;
         float id = fract(floor(seed * 1000.0) * 0.0713);
         vec3 normal = normalize(vNormalW);
-        float moon = max(dot(normal, normalize(vec3(-0.55, 0.45, -0.35))), 0.0);
-        vec3 color = uFacade * (0.55 + 0.35 * id + 0.75 * moon);
+        /* Kireçtaşı, tuğla ve beton tonları; alçak güneşte sokak dipleri gölgede kalır. */
+        vec3 albedo = mix(mix(vec3(0.40, 0.38, 0.36), vec3(0.58, 0.50, 0.41), fract(id * 7.3)), vec3(0.44, 0.31, 0.24), step(0.82, fract(id * 11.9)) * 0.8);
+        albedo = mix(albedo, vec3(0.42, 0.47, 0.56), uNight * 0.8);
+        float shadeTop = (1.0 - clamp(uSunDirection.y * 1.7, 0.0, 0.94)) * (15.0 + 13.0 * noise2(vWorld.xz * 0.021 + 3.0));
+        float open = smoothstep(shadeTop * 0.72, shadeTop, vWorld.y);
+        float sunlit = max(dot(normal, uSunDirection), 0.0) * open;
+        vec3 light = uSky * (0.62 + 0.38 * normal.y + 0.25 * id) + uSunColor * sunlit;
+        vec3 color = albedo * light;
         float fromTop = normal.y > 0.5 ? 9.0 : vSize.y - vFace.y;
 
         if (normal.y > 0.5) {
@@ -48,10 +52,10 @@ export const createCityMaterial = (uniforms: SceneUniforms) =>
           vec2 edge = min(vFace, vSize - vFace);
           float parapet = 1.0 - smoothstep(0.25, 0.55, min(edge.x, edge.y));
           float seams = smoothstep(0.42, 0.5, abs(fract(vFace.x / 2.4) - 0.5)) * (1.0 - smoothstep(0.1, 0.4, fwidth(vFace.x)));
-          color = uFacade * (0.34 + 0.12 * noise2(vFace * 0.6 + id * 30.0) - 0.07 * seams + 0.42 * parapet);
+          color = albedo * light * (0.62 + 0.2 * noise2(vFace * 0.6 + id * 30.0) - 0.1 * seams + 0.3 * parapet);
           vec2 lantern = abs(vFace - vSize * vec2(0.3 + 0.4 * id, 0.5)) - vec2(1.3, 0.7);
           float glow = 1.0 - smoothstep(-0.1, 0.1, max(lantern.x, lantern.y));
-          color += vec3(0.80, 0.44, 0.17) * glow * step(0.62, fract(id * 9.1)) * step(6.0, min(vSize.x, vSize.y)) * 0.55;
+          color += vec3(0.80, 0.44, 0.17) * glow * step(0.62, fract(id * 9.1)) * step(6.0, min(vSize.x, vSize.y)) * 0.55 * uNight;
         } else if (vStyle.y > 0.5) {
           float style = fract(id * 5.7);
           float columns = max(1.0, floor(vSize.x / mix(1.5, 2.4, id)));
@@ -65,18 +69,22 @@ export const createCityMaterial = (uniforms: SceneUniforms) =>
           float floorOn = step(0.955, hash21(vec2(wid.y, seed * 91.0)));
           float random = hash21(wid + floor(seed * 977.0));
           float on = max(step(1.0 - occupancy, random), floorOn * step(0.22, random));
-          on *= step(1.1, fromTop) * step(0.8, vFace.y);
+          on *= step(1.1, fromTop) * step(0.8, vFace.y) * smoothstep(0.0, 0.5, uNight - 0.55 * hash21(wid + 2.3 + seed * 17.0) * (1.0 - uNight));
           float tone = hash21(wid + 4.7 + seed * 31.0);
           vec3 lamp = mix(vec3(0.82, 0.38, 0.13), vec3(0.92, 0.58, 0.26), tone);
           lamp = mix(lamp, vec3(0.50, 0.62, 0.78), step(0.93, tone));
           float strength = 0.22 + 0.95 * pow(hash21(wid + 11.0 + seed * 13.0), 2.0);
           float far = smoothstep(0.22, 0.62, max(aa.x, aa.y));
           vec3 lit = lamp * strength * (0.7 + 0.5 * f.y);
-          vec3 sharp = mix(color * 0.58, lit, on);
-          color = mix(mix(color, sharp, pane), color + vec3(0.72, 0.40, 0.16) * occupancy * 0.42 * (0.55 + 0.9 * noise2(cell * 0.21 + seed * 40.0)), far);
+          vec3 glassRay = reflect(normalize(vWorld - cameraPosition), normal);
+          vec3 paneSky = skyColor(vec3(glassRay.x, abs(glassRay.y) * 0.8 + 0.06, glassRay.z));
+          float glint = pow(max(dot(glassRay, uSunDirection), 0.0), 340.0) * open;
+          vec3 unlit = mix(paneSky * (0.20 + 0.26 * hash21(wid + 8.1)) + albedo * uSky * 0.10, color * 0.58, smoothstep(0.55, 1.0, uNight)) + uSunColor * glint * 2.2 * (1.0 - uNight);
+          vec3 sharp = mix(unlit, lit * mix(0.8, 1.0, uNight), on);
+          color = mix(mix(color, sharp, pane), color * mix(0.84, 1.0, uNight) + paneSky * 0.07 * (1.0 - uNight) + uNight * vec3(0.72, 0.40, 0.16) * occupancy * 0.42 * (0.55 + 0.9 * noise2(cell * 0.21 + seed * 40.0)), far);
         }
         /* Çatı kenarında gökyüzünden, tabanda caddeden gelen ışık. */
-        color += uHaze * 0.55 * exp(-max(fromTop, 0.0) * 1.6) * step(normal.y, 0.5);
+        color += uHaze * 0.55 * uNight * exp(-max(fromTop, 0.0) * 1.6) * step(normal.y, 0.5);
         color += uStreet * 0.045 * exp(-vWorld.y * 0.16);
         gl_FragColor = vec4(applyHaze(color, vWorld), 1.0);
         ${OUTPUT_GLSL}
@@ -105,7 +113,7 @@ export const createCityLightMaterial = (uniforms: SceneUniforms) =>
         float dim = min(1.0, (size * size) / 4.0);
         float blink = aLight.y > 0.0 ? smoothstep(0.55, 1.0, sin(uTime * 1.7 + aLight.y * 40.0)) * 1.5 : 1.0;
         float seen = 1.0 - exp(-pow(distance(world.xyz, cameraPosition) * uHazeDensity * 0.82, 2.0));
-        vColor = aColor * blink * dim * (1.0 - seen) * 1.7;
+        vColor = aColor * blink * dim * (1.0 - seen) * 1.7 * smoothstep(0.02, 0.85, uNight);
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;

@@ -32,6 +32,15 @@ export const AUDIO = {
     follow: 0.16,
   },
 
+  /**
+   * Günün sesi. `air`: tiz raf süzgecinin kazancı (dB); gündüz ferah, gece derindir. `city`: şehir uğultusunun çarpanı.
+   * Ara saatler doğrusal karışır.
+   */
+  time: { shelf: 2600, day: { air: 4.5, city: 1.25 }, night: { air: -5, city: 0.72 }, follow: 0.6 },
+
+  /** 360° oda penceresi: dışarısı iyice boğulur, odanın sıcak tonu öne çıkar. */
+  intimate: { outsideFrequency: 190, outsideLevel: 0.16, roomLevel: 1.45, follow: 0.28 },
+
   /** Kapalı mekânın sıcak, alçak dolgunluğu. */
   room: { frequency: 210, q: 0.5, level: 0.2, hum: { frequency: 98, level: 0.012 } },
 
@@ -59,6 +68,14 @@ export const AUDIO = {
     stamp: { spread: 0.05, hits: [{ kind: "noise", type: "lowpass", frequency: 170, q: 0.8, level: 0.75, at: 0, attack: 0.003, decay: 0.11 }, { kind: "tone", frequency: 92, level: 0.24, at: 0, attack: 0.004, decay: 0.14 }, { kind: "noise", type: "bandpass", frequency: 1900, q: 0.8, level: 0.05, at: 0.05, attack: 0.01, decay: 0.05 }] },
     parcel: { spread: 0.12, hits: [{ kind: "noise", type: "bandpass", frequency: 2500, q: 0.6, level: 0.12, at: 0, attack: 0.09, decay: 0.12 }, { kind: "noise", type: "bandpass", frequency: 4100, q: 0.9, level: 0.12, at: 0.2, attack: 0.03, decay: 0.1 }, { kind: "noise", type: "bandpass", frequency: 3000, q: 0.7, level: 0.09, at: 0.38, attack: 0.05, decay: 0.26 }] },
     brass: { spread: 0.02, hits: [{ kind: "tone", frequency: 587, level: 0.085, at: 0, attack: 0.006, decay: 0.9 }, { kind: "tone", frequency: 1318, level: 0.03, at: 0, attack: 0.004, decay: 0.55 }, { kind: "tone", frequency: 2211, level: 0.012, at: 0, attack: 0.003, decay: 0.3 }] },
+    /** Çatının kalkması ve oturması: alçak, yumuşak hava kütlesi. */
+    cutOpen: { spread: 0.04, hits: [{ kind: "noise", type: "bandpass", frequency: 210, q: 0.7, level: 0.62, at: 0, attack: 0.42, decay: 0.55 }, { kind: "noise", type: "lowpass", frequency: 95, q: 0.5, level: 0.5, at: 0.1, attack: 0.3, decay: 0.6 }] },
+    cutClose: { spread: 0.04, hits: [{ kind: "noise", type: "bandpass", frequency: 260, q: 0.7, level: 0.42, at: 0, attack: 0.3, decay: 0.3 }, { kind: "noise", type: "lowpass", frequency: 88, q: 0.9, level: 0.6, at: 0.52, attack: 0.02, decay: 0.16 }] },
+    /** Kattan kata düşey kayış. */
+    glide: { spread: 0.06, hits: [{ kind: "noise", type: "bandpass", frequency: 480, q: 1.1, level: 0.24, at: 0, attack: 0.35, decay: 0.45 }] },
+    /** Pin üzerine gelme ve seçme: tok, mekanik. */
+    tick: { spread: 0.03, hits: [{ kind: "noise", type: "bandpass", frequency: 1700, q: 2.4, level: 0.16, at: 0, attack: 0.001, decay: 0.016 }] },
+    latch: { spread: 0.02, hits: [{ kind: "noise", type: "bandpass", frequency: 950, q: 2, level: 0.3, at: 0, attack: 0.001, decay: 0.022 }, { kind: "tone", frequency: 190, level: 0.13, at: 0.004, attack: 0.002, decay: 0.05 }] },
     ladder: { spread: 0.05, hits: [{ kind: "noise", type: "bandpass", frequency: 310, q: 2.2, level: 0.42, at: 0, attack: 0.3, decay: 0.7 }, { kind: "tone", frequency: 176, level: 0.02, at: 0.1, attack: 0.2, decay: 0.6 }] },
   },
 } as const;

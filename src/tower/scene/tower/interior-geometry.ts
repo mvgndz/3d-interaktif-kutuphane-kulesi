@@ -1,5 +1,6 @@
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Matrix4, SphereGeometry, TorusGeometry, Vector3, type BufferGeometry } from "three";
 import type { FloorPlan } from "../interior/plan";
+import { PAVILION } from "../interior/roof-plan";
 import { linear } from "../palette";
 import type { Random } from "../random";
 import { KIND } from "../shaders/interior";
@@ -129,16 +130,22 @@ function addEdgeStrips(builder: MeshBuilder, profile: TowerProfile, { level, y, 
     .band(ring(y + 0.02, 0.11), ring(y + 0.07, 0.11), { segments: 162, facing: "out", floor: level, kind: KIND.light, color: STRIP_SOFT });
 }
 
-/** Teras: açık tacın ortasındaki cam okuma köşkü. */
+/** Teras köşkünün uzaktan görünen hâli; ayrıntılısı props/penthouse.ts içindedir. */
 function addPavilion(builder: MeshBuilder, profile: TowerProfile) {
-  const [y, floor] = [profile.roofY + 0.15, profile.floorCount];
-  const tint = new Color(0.25, 0.22, 0.19);
+  const [y, floor] = [profile.roofY + 0.06, profile.floorCount + 1];
+  const { radius, height, core } = PAVILION;
+  const [top, axis] = [y + height, profile.lobeAngle(profile.roofY + 1)];
   const style = { floor, segments: 48 };
   builder
-    .band(circle(2.1, y), circle(2.1, y + 2.9), { ...style, facing: "out", kind: KIND.books, color: tint })
-    .band(circle(2.1, y + 2.9), circle(4.1, y + 3.15), { ...style, facing: "down", kind: KIND.ceiling, color: tint })
-    .band(circle(4.1, y + 3.13), circle(4.1, y + 3.2), { ...style, facing: "out", kind: KIND.light, color: linear("#ffd396", 0.55) })
-    .band(circle(0.01, y + 3.5), circle(4.15, y + 3.24), { ...style, facing: "up", kind: KIND.plain, color: new Color(0.05, 0.045, 0.04) });
+    .band(circle(core, y), circle(radius, y), { ...style, facing: "up", kind: KIND.floor })
+    .band(circle(core, y), circle(core, top), { ...style, facing: "out", kind: KIND.plain, color: new Color(0.42, 0.37, 0.31) })
+    .band(circle(core + 0.05, y + 0.16), circle(core + 0.05, top - 0.14), { ...style, segments: 20, facing: "out", kind: KIND.light, color: linear("#e08f34", 0.85), from: axis - 1.05, to: axis + 1.05 })
+    .band(circle(core, top), circle(radius + 0.28, top), { ...style, facing: "down", kind: KIND.ceiling })
+    .band(circle(radius + 0.28, top - 0.05), circle(radius + 0.31, top + 0.26), { ...style, facing: "out", kind: KIND.plain, color: new Color(0.16, 0.12, 0.07) })
+    .band(circle(radius + 0.05, top - 0.015), circle(radius + 0.12, top - 0.015), { ...style, facing: "down", kind: KIND.light, color: STRIP_SOFT })
+    .band(circle(0.01, top + 0.3), circle(radius + 0.31, top + 0.26), { ...style, facing: "up", kind: KIND.plain, color: new Color(0.05, 0.045, 0.04) })
+    .band(circle(3.5, y + 0.44), circle(4.45, y + 0.44), { ...style, segments: 16, facing: "up", kind: KIND.plain, color: new Color(0.6, 0.55, 0.46), from: axis - 0.73, to: axis + 0.73 })
+    .band(circle(4.45, y), circle(4.45, y + 0.76), { ...style, segments: 16, facing: "out", kind: KIND.plain, color: new Color(0.6, 0.55, 0.46), from: axis - 0.73, to: axis + 0.73 });
 }
 
 /** Taç çizgisi: dikmelerin ucunu birleştiren, bir yanda yükselen ışık halkası. */
@@ -174,8 +181,11 @@ function addEntranceGlow(builder: MeshBuilder, z: number) {
   builder.add(new BoxGeometry(4.4, 0.07, 0.1), matrix.makeTranslation(0, y + 2.75, z + 0.06), { floor: 1, kind: KIND.plain, color: new Color(0.1, 0.06, 0.03) });
 }
 
-export function buildInteriorGeometry(profile: TowerProfile, plans: readonly FloorPlan[], random: Random, steps: readonly number[], entranceZ: number): BufferGeometry {
+export function buildInteriorGeometry(profile: TowerProfile, plans: readonly FloorPlan[], random: Random, steps: readonly number[], entranceZ: number): { geometry: BufferGeometry; /** `floorEnds[k]`: k. kata kadarki dizin sayısı; yer ışıkları en başta. */ floorEnds: number[] } {
   const builder = new MeshBuilder();
+  addGroundLights(builder, steps);
+  addEntranceGlow(builder, entranceZ);
+  const floorEnds = [builder.mark];
   for (let level = 1; level <= profile.floorCount; level += 1) {
     const y = profile.floorY(level);
     // Üç kollu planın en dar yeri; mobilya hiçbir açıda camı delmez.
@@ -187,10 +197,9 @@ export function buildInteriorGeometry(profile: TowerProfile, plans: readonly Flo
     addPendants(builder, data, random);
     addFurniture(builder, data, random);
     addEdgeStrips(builder, profile, data);
+    floorEnds.push(builder.mark);
   }
   addPavilion(builder, profile);
   addCrownStrip(builder, profile);
-  addGroundLights(builder, steps);
-  addEntranceGlow(builder, entranceZ);
-  return builder.build();
+  return { geometry: builder.build(), floorEnds };
 }

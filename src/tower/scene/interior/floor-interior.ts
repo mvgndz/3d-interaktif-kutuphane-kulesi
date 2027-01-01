@@ -1,17 +1,19 @@
 import { Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, type BufferGeometry, type Material, type MeshStandardMaterial } from "three";
 import { createArtTexture } from "../../props/art";
 import { addDome, createLightShaft } from "../../props/dome";
-import { addNook, addParcels } from "../../props/nook";
+import { addNook, addParcels, type Spinner } from "../../props/nook";
+import { addBasin, addPavilion, addPiano, addRoofGround, addRoofSofa, addTerraceBar, createWater } from "../../props/penthouse";
 import { addCrownMoulding, addPilasters } from "../../props/signature";
 import type { ThemeId } from "../../themes/registry";
 import { createWalkGrid, type WalkGrid } from "../../walk/grid";
-import { createRandom } from "../random";
+import { createRandom, type Random } from "../random";
+import type { SceneUniforms } from "../shaders/common";
 import type { Task } from "../tasks";
 import { createWayfindingTexture, type FloorLabel } from "../textures/lettering";
 import type { TextureLibrary } from "../textures/library";
 import type { TowerProfile } from "../tower/profile";
 import { buildFloorGlass } from "../tower/shell-geometry";
-import { addCeiling, addFacadeFrame, addGround, addMezzanine } from "./build/architecture";
+import { addCeiling, addFacadeFrame, addGround, addMezzanine, addOnyxWall, addSectionCap } from "./build/architecture";
 import { addBar } from "./build/bar";
 import { addPedestals, addStoneWall } from "./build/gallery";
 import { addCurtainRail, addDaybed, addLamps, addLift, addPlants, addTelescope } from "./build/loggia";
@@ -26,7 +28,7 @@ import { createRoomMaterials, type RoomMaterials } from "./materials";
 import { LADDER_TRAVEL, type FloorPlan } from "./plan";
 
 /** Kata yazılacak gerçek adlar: raf plakaları ve asansör rehberi. */
-export type FloorContent = { plaques: readonly string[]; directory: readonly FloorLabel[]; theme: ThemeId };
+export type FloorContent = { plaques: readonly string[]; directory: readonly FloorLabel[]; theme: ThemeId; /** Çatı katı listenin sonundadır. */ isRoof?: boolean };
 
 export type FloorInterior = {
   plan: FloorPlan;
@@ -37,11 +39,13 @@ export type FloorInterior = {
   curtains: Curtain[];
   /** Faz 5: `power` canlandırılır. */
   fire: Fire;
-  /** Faz 4: kancaya gerçek kitap gelince o kancadaki süs kitapları gizlenir. */
-  books: InstancedMesh;
+  /** Faz 4: kancaya gerçek kitap gelince o kancadaki süs kitapları gizlenir. Çatı katında raf yoktur. */
+  books: InstancedMesh | null;
   slots: BookCrowd["slots"];
   /** Tavan, kubbe ve avizeler; kat kesiti görünümünde tek hamlede gizlenir. */
   roofGroup: Group;
+  /** Kesit kapağı; yalnızca kesit açılırken çizilir. */
+  cap: Mesh | null;
   ladder: Ladder;
   walkGrid: WalkGrid;
   update: (time: number, pixelScale: number) => void;
@@ -76,21 +80,17 @@ function createBookGeometry(): BufferGeometry {
   return geometry;
 }
 
-/**
- * Bir katı parça parça kurar; her `yield` arasında birkaç milisaniyelik iş vardır. Dokular ve yazı tipi
- * önceden yüklenmiş olmalıdır (bkz. interiors.ts).
- */
-export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, library: TextureLibrary, content: FloorContent): Task<FloorInterior> {
-  const random = createRandom(9000 + plan.level * 37);
-  const [kit, roof, rolling] = [createKit(), createKit(), createKit()];
+function* furnishFloor(kit: Kit, roof: Kit, rolling: Kit, plan: FloorPlan, profile: TowerProfile, content: FloorContent, random: Random): Task<Spinner[]> {
   addGround(kit, profile, plan);
   yield;
   yield* addCeiling(roof, profile, plan);
   yield;
   addFacadeFrame(kit, profile, plan);
+  addSectionCap(kit, profile, plan);
   yield;
   yield* addMezzanine(kit, plan);
   addStoneWall(kit, plan);
+  addOnyxWall(kit, plan);
   yield;
   yield* addShelving(kit, plan, content.plaques);
   yield;
@@ -124,9 +124,48 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
   addParcels(kit, plan);
   if (plan.design.isLobby) addDome(roof, plan);
   yield;
+  return spinners;
+}
+
+function* furnishRoof(kit: Kit, roof: Kit, plan: FloorPlan, profile: TowerProfile, random: Random): Task<Spinner[]> {
+  addRoofGround(kit, profile, plan);
+  yield;
+  addPavilion(kit, roof, plan);
+  addOnyxWall(kit, plan);
+  yield;
+  addFireTable(kit, plan);
+  addRoofSofa(kit, plan, random);
+  yield;
+  addChairs(kit, plan);
+  addPiano(kit, plan);
+  yield;
+  yield* addPedestals(kit, plan);
+  addDaybed(kit, plan);
+  yield;
+  addTelescope(kit, plan);
+  addCurtainRail(kit, plan);
+  addLamps(kit, plan);
+  yield;
+  addTerraceBar(kit, plan, random);
+  addBasin(kit, plan);
+  yield;
+  addLift(kit, plan);
+  addParcels(kit, plan);
+  yield;
+  return [];
+}
+
+/**
+ * Bir katı parça parça kurar; her `yield` arasında birkaç milisaniyelik iş vardır. Dokular ve yazı tipi
+ * önceden yüklenmiş olmalıdır (bkz. interiors.ts).
+ */
+export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, library: TextureLibrary, content: FloorContent, scene: SceneUniforms): Task<FloorInterior> {
+  const random = createRandom(9000 + plan.level * 37);
+  const [kit, roof, rolling] = [createKit(), createKit(), createKit()];
+  const spinners = plan.design.isRoof ? yield* furnishRoof(kit, roof, plan, profile, random) : yield* furnishFloor(kit, roof, rolling, plan, profile, content, random);
   const walkGrid = yield* createWalkGrid(plan);
 
-  const lighting = createRoomLighting(plan);
+  const lighting = createRoomLighting(plan, scene, profile);
   lighting.uniforms.uShade.value = createFloorShade(plan);
   yield;
   const materials = createRoomMaterials(library, plan.design, lighting.uniforms);
@@ -162,28 +201,38 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
     group.add(holder);
     turning.push({ object, speed });
   }
-  const shaft = plan.design.isLobby ? createLightShaft(plan, lighting.uniforms) : null;
-  if (shaft) roofGroup.add(shaft);
-  const glass = new Mesh(buildFloorGlass(profile, plan.level), materials.glass);
-  glass.name = "cam";
-  glass.renderOrder = 2;
-  meshes.push(glass);
-  group.add(glass, roofGroup, ladderGroup);
+  // Lobide ışık huzmesi, çatıda su: kendi gölgelendiricisi olan tek ek parça.
+  const special = plan.design.isLobby ? createLightShaft(plan, lighting.uniforms) : plan.design.isRoof ? createWater(plan, lighting.uniforms) : null;
+  if (special) (plan.design.isRoof ? group : roofGroup).add(special);
+  const cap = (group.getObjectByName("cap") ?? null) as Mesh | null;
+  if (cap) cap.visible = false;
+  group.add(roofGroup, ladderGroup);
+  if (!plan.design.isRoof) {
+    const glass = new Mesh(buildFloorGlass(profile, plan.level), materials.glass);
+    glass.name = "cam";
+    glass.renderOrder = 2;
+    meshes.push(glass);
+    group.add(glass);
+  }
   yield;
 
   const crowd = yield* layoutBooks(plan, random);
-  const geometry = createBookGeometry();
-  geometry.setAttribute("aBook", new InstancedBufferAttribute(crowd.details, 2));
-  const books = new InstancedMesh(geometry, materials.books, crowd.count);
-  books.instanceMatrix = new InstancedBufferAttribute(crowd.matrices, 16);
-  books.instanceColor = new InstancedBufferAttribute(crowd.colors, 3);
-  books.name = "kitaplar";
-  books.frustumCulled = false;
+  let books: InstancedMesh | null = null;
+  if (crowd.count > 0) {
+    const geometry = createBookGeometry();
+    geometry.setAttribute("aBook", new InstancedBufferAttribute(crowd.details, 2));
+    books = new InstancedMesh(geometry, materials.books, crowd.count);
+    books.instanceMatrix = new InstancedBufferAttribute(crowd.matrices, 16);
+    books.instanceColor = new InstancedBufferAttribute(crowd.colors, 3);
+    books.name = "kitaplar";
+    books.frustumCulled = false;
+    group.add(books);
+  }
   yield;
 
   const drapes = createCurtains(plan, materials.linen as MeshStandardMaterial);
   const fire = createFire(plan, lighting.uniforms.uDissolve);
-  group.add(books, ...drapes.curtains.map((curtain) => curtain.mesh), fire.group);
+  group.add(...drapes.curtains.map((curtain) => curtain.mesh), fire.group);
   group.matrixAutoUpdate = false;
   group.updateMatrixWorld(true);
 
@@ -191,7 +240,7 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
   let clock: number | null = null;
 
   return {
-    plan, group, roofGroup, ladder, walkGrid, lighting, materials, fire, books,
+    plan, group, roofGroup, cap, ladder, walkGrid, lighting, materials, fire, books,
     curtains: drapes.curtains,
     slots: crowd.slots,
     update: (time, pixelScale) => {
@@ -207,10 +256,10 @@ export function* buildFloorInterior(plan: FloorPlan, profile: TowerProfile, libr
     },
     dispose: () => {
       meshes.forEach((mesh) => mesh.geometry.dispose());
-      shaft?.geometry.dispose();
-      (shaft?.material as Material | undefined)?.dispose();
-      books.geometry.dispose();
-      books.dispose();
+      special?.geometry.dispose();
+      (special?.material as Material | undefined)?.dispose();
+      books?.geometry.dispose();
+      books?.dispose();
       lighting.uniforms.uShade.value?.dispose();
       drapes.dispose();
       fire.dispose();

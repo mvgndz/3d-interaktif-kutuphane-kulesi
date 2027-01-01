@@ -79,7 +79,7 @@ test("alt şeritteki düğmeler hiçbir genişlikte üst üste binmez", async ({
   await openFloor(page, 3);
   /** Görünen düğmelerden birbirine veya radara değenler ile ekrandan taşanlar. */
   const clashes = () => page.evaluate(() => {
-    const items = [...document.querySelectorAll<HTMLElement>(".kule-alt button, .kule-alt [role=status], .kule-radar, .kule-yan")].filter((element) => element.offsetParent !== null || element.matches(".kule-radar, .kule-yan"));
+    const items = [...document.querySelectorAll<HTMLElement>(".kule-ust button, .kule-ust a, .kule-ipuclari[data-acik=true], .kule-alt button, .kule-alt [role=status], .kule-radar, .kule-yan")].filter((element) => element.offsetParent !== null || element.matches(".kule-ipuclari, .kule-radar, .kule-yan"));
     const boxes = items.map((element) => ({ name: element.textContent.slice(0, 24) || element.className.toString(), box: element.getBoundingClientRect() }));
     return boxes.flatMap(({ name, box }, i) => [
       ...(box.left < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1 ? [`${name} taşıyor`] : []),
@@ -105,6 +105,12 @@ test("dokunmatik kol yürütür, yan panel açılınca kalkar", async ({ page, i
   await openFloor(page, 3);
   await startWalking(page);
   await expectNoSidewaysScroll(page);
+  // İpucu çubuğu sekmelerin ve kat menüsünün altında durur.
+  const hint = (await page.locator('.kule-ipuclari[data-acik="true"]').boundingBox())!;
+  for (const button of await page.locator(".kule-ust button").all()) {
+    const { y, height } = (await button.boundingBox())!;
+    expect(y + height).toBeLessThanOrEqual(hint.y + 1);
+  }
   const start = (await position(page))!;
   const stick = page.locator(".kule-kol");
   const box = (await stick.boundingBox())!;
@@ -205,5 +211,5 @@ test("klasik vitrinde kule paketleri indirilmez, sıkı güvenlik politikası s�
   expect(policy).not.toContain("unsafe-eval");
   expect(policy).toMatch(/script-src [^;]*'nonce-/);
   expect(scripts.length).toBeGreaterThan(3);
-  expect(scripts.some((text) => /WebGLRenderer|Kayıp Sayfa|ms_pasaport/.test(text))).toBe(false);
+  expect(scripts.some((text) => /WebGLRenderer|Kayıp Sayfa|ms_pasaport|Canlı görünüm|Yansıma Havuzu/.test(text))).toBe(false);
 });

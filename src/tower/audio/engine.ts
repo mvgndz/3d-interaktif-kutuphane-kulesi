@@ -30,6 +30,8 @@ type Graph = {
   room: GainNode;
   whoosh: { filter: BiquadFilterNode; gain: GainNode };
   grain: AudioBuffer;
+  air: BiquadFilterNode;
+  city: GainNode;
 };
 
 type Sway = { every: number; depth: number };
@@ -46,6 +48,8 @@ export class AmbienceEngine {
   private isOn = false;
   private suspendTimer: ReturnType<typeof setTimeout> | undefined;
   private indoor = 0;
+  private night = 0.5;
+  private isIntimate = false;
   private sent = { indoor: -1, speed: -1 };
 
   private build(): Graph {
@@ -56,7 +60,9 @@ export class AmbienceEngine {
     const noise = createNoise(context, 9);
     const outdoor = new GainNode(context, { gain: 1 });
     const glass = new BiquadFilterNode(context, { type: "lowpass", frequency: AUDIO.glass.outsideFrequency, Q: 0.4 });
-    outdoor.connect(glass).connect(master);
+    // Gündüz ferah, gece derin: tiz raf süzgeci.
+    const air = new BiquadFilterNode(context, { type: "highshelf", frequency: AUDIO.time.shelf, gain: 0 });
+    outdoor.connect(glass).connect(air).connect(master);
 
     const layer = (type: BiquadFilterType, { frequency, q, level }: { frequency: number; q: number; level: number }, rate: number, output: AudioNode) => {
       const source = new AudioBufferSourceNode(context, { buffer: noise, loop: true, playbackRate: rate });
@@ -79,7 +85,9 @@ export class AmbienceEngine {
     const whistle = layer("bandpass", AUDIO.whistle, 1.4, outdoor);
     sway(whistle.filter.frequency, AUDIO.whistle.sway.pitch);
     sway(whistle.gain.gain, AUDIO.whistle.sway.level);
-    const city = layer("lowpass", AUDIO.city, 0.7, outdoor);
+    const cityBus = new GainNode(context, { gain: 1 });
+    cityBus.connect(outdoor);
+    const city = layer("lowpass", AUDIO.city, 0.7, cityBus);
     sway(city.gain.gain, AUDIO.city.sway.level);
 
     const room = new GainNode(context, { gain: 0 });
@@ -90,7 +98,7 @@ export class AmbienceEngine {
     hum.start();
 
     const whoosh = layer("bandpass", { frequency: AUDIO.whoosh.lowFrequency, q: AUDIO.whoosh.q, level: 0 }, 1.25, outdoor);
-    return { context, master, glass, outdoor, room, whoosh, grain: createGrain(context) };
+    return { context, master, glass, outdoor, room, whoosh, grain: createGrain(context), air, city: cityBus };
   }
 
   async start() {
@@ -98,6 +106,7 @@ export class AmbienceEngine {
     this.graph ??= this.build();
     this.sent = { indoor: -1, speed: -1 };
     this.travel(this.indoor, 0);
+    this.setTime(this.night);
     await this.graph.context.resume();
     this.isOn = true;
     this.fade(AUDIO.master.level, AUDIO.master.fadeIn);
@@ -120,9 +129,12 @@ export class AmbienceEngine {
       this.sent.indoor = indoor;
       const { outsideFrequency, insideFrequency, insideLevel, follow } = AUDIO.glass;
       // Kulak frekansı oransal duyar; süzgeç doğrusal değil üstel kapanır.
-      glass.frequency.setTargetAtTime(outsideFrequency * (insideFrequency / outsideFrequency) ** indoor, now, follow);
-      outdoor.gain.setTargetAtTime(1 + (insideLevel - 1) * indoor, now, follow);
-      room.gain.setTargetAtTime(indoor, now, follow * 2);
+      const { isIntimate } = this;
+      const mood = AUDIO.intimate;
+      const pace = isIntimate ? mood.follow : follow;
+      glass.frequency.setTargetAtTime(isIntimate ? mood.outsideFrequency : outsideFrequency * (insideFrequency / outsideFrequency) ** indoor, now, pace);
+      outdoor.gain.setTargetAtTime(isIntimate ? mood.outsideLevel : 1 + (insideLevel - 1) * indoor, now, pace);
+      room.gain.setTargetAtTime(isIntimate ? mood.roomLevel : indoor, now, pace * 2);
     }
     const { fromSpeed, fullSpeed, lowFrequency, highFrequency, level, follow } = AUDIO.whoosh;
     const rush = clamp01((speed - fromSpeed) / (fullSpeed - fromSpeed));
@@ -131,6 +143,23 @@ export class AmbienceEngine {
       whoosh.filter.frequency.setTargetAtTime(lowFrequency * (highFrequency / lowFrequency) ** rush, now, follow);
       whoosh.gain.gain.setTargetAtTime(level * rush ** 1.3, now, follow);
     }
+  }
+
+  /** Günün saati: 0 sabah, 1 gece. */
+  setTime(time: number) {
+    this.night = time;
+    if (!this.graph) return;
+    const { context, air, city } = this.graph;
+    const { day, night, follow } = AUDIO.time;
+    air.gain.setTargetAtTime(day.air + (night.air - day.air) * time, context.currentTime, follow);
+    city.gain.setTargetAtTime(day.city + (night.city - day.city) * time, context.currentTime, follow);
+  }
+
+  /** Oda penceresi açıkken mahrem iç akustik. */
+  setIntimate(isIntimate: boolean) {
+    this.isIntimate = isIntimate;
+    this.sent.indoor = -1;
+    this.travel(this.indoor, 0);
   }
 
   /** Kısa ses; ses kapalıyken hiçbir şey çalınmaz. */

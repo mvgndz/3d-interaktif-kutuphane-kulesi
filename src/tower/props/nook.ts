@@ -26,7 +26,7 @@ const offset = (spot: Spot, across: number, toward: number) => {
 
 /** Tavandan inen dar açılı galeri spotu. */
 function addSpot(kit: Kit, { frame }: FloorPlan, { x, z }: { x: number; z: number }) {
-  const [top, low] = [frame.y + frame.height - 0.16, frame.y + 3.05];
+  const [top, low] = [frame.y + frame.height - 0.16, frame.y + 3.32];
   kit.matte.add(rod(0.005, top - low, 4), facing(x, (top + low) / 2, z, 0), CABLE);
   kit.brass.add(rod(0.045, 0.16, 16), facing(x, low, z, 0));
   kit.light.add(rod(0.034, 0.006, 16), facing(x, low - 0.083, z, 0), { kind: SWITCH.gallery, color: linear("#ffe0b4", 2.6) });
@@ -168,6 +168,7 @@ function addDiscovery(kit: Kit, plan: FloorPlan, { globe, orrery }: Extract<Floo
 /** Katın temasına ait köşe. Dönen parçaları ayrıca döndürür. */
 export function addNook(kit: Kit, plan: FloorPlan): Spinner[] {
   const { nook } = plan;
+  if (!nook) return [];
   if (nook.theme === "philosophy") addPhilosophy(kit, plan, nook);
   else if (nook.theme === "mystery") addMystery(kit, plan, nook);
   else if (nook.theme === "literature") addLiterature(kit, plan, nook);

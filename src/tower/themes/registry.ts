@@ -2,13 +2,13 @@
 export const THEME_IDS = ["philosophy", "mystery", "literature", "history_science_art"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
-type ThemeText = { /** Köşenin adı. */ nook: string; /** Nesnenin üzerindeki etiket. */ hotspot: string; /** Alt şeritteki düğme. */ action: string; title: string };
+type ThemeText = { /** Köşenin adı. */ nook: string; /** Nesnenin üzerindeki etiket. */ hotspot: string; /** Alt şeritteki düğme. */ action: string; title: string; /** Oda görünümündeki kısa açıklama. */ text: string };
 
 export const THEMES: Record<ThemeId, ThemeText> = {
-  philosophy: { nook: "Filozoflar Köşesi", hotspot: "Filozof Büstleri · İkilemi Başlat", action: "Düşünce ikilemi", title: "Hangi Düşünce Çizgisine Yakınsın?" },
-  mystery: { nook: "Dedektif Masası", hotspot: "Kanıt Panosu · Dosyayı Aç", action: "Mini vaka", title: "Kütüphane Dosyası: 2 Dakikalık Mini Vaka" },
-  literature: { nook: "Okuma Köşesi", hotspot: "Okuma Koltuğu · Ruh Hâlini Seç", action: "Ruh hâline göre", title: "Ruh Hâline Göre Seç & Tadımla" },
-  history_science_art: { nook: "Keşif Köşesi", hotspot: "Antika Küre · Zaman Şeridini Aç", action: "Zaman şeridi", title: "Zaman Şeridinden Seç" },
+  philosophy: { nook: "Filozoflar Köşesi", hotspot: "Filozof Büstleri · İkilemi Başlat", action: "Düşünce ikilemi", title: "Hangi Düşünce Çizgisine Yakınsın?", text: "Üç filozof büstü ve yarım daire traverten bank." },
+  mystery: { nook: "Dedektif Masası", hotspot: "Kanıt Panosu · Dosyayı Aç", action: "Mini vaka", title: "Kütüphane Dosyası: 2 Dakikalık Mini Vaka", text: "Kırmızı ipli kanıt panosu, dosyalar ve banker lambası." },
+  literature: { nook: "Okuma Köşesi", hotspot: "Okuma Koltuğu · Ruh Hâlini Seç", action: "Ruh hâline göre", title: "Ruh Hâline Göre Seç & Tadımla", text: "Kanatlı okuma koltuğu, banker lambası ve kayar merdiven." },
+  history_science_art: { nook: "Keşif Köşesi", hotspot: "Antika Küre · Zaman Şeridini Aç", action: "Zaman şeridi", title: "Zaman Şeridinden Seç", text: "Pirinç çerçeveli antika küre ve dönen orrery." },
 };
 
 const LETTERS: Record<string, string> = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u", â: "a", î: "i", û: "u" };
@@ -30,6 +30,9 @@ export function resolveThemeForSection(name: string): ThemeId | null {
   const text = fold(name);
   return PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
 }
+
+/** Çatı katındaki seçki locasının metinleri; deneyimi ruh hâli seçkisidir. */
+export const ROOF_THEME = { nook: "Özel Seçki Locası", hotspot: "Özel Seçki Locası · Ruh Hâlini Seç" };
 
 /** Kendi kategorisi olmayan temanın sığınacağı en yakın raf. */
 const KIN: Partial<Record<ThemeId, readonly [ThemeId, number]>> = { mystery: ["literature", 0.35], history_science_art: ["philosophy", 0.3], philosophy: ["history_science_art", 0.3] };

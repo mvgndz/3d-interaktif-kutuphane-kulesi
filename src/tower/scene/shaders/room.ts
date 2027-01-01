@@ -1,22 +1,27 @@
 import { ShaderChunk, type Material, type WebGLProgramParametersWithUniforms } from "three";
 import { SHELF_PITCH } from "../tower/profile";
+import { ONYX_GLSL } from "../../shaders/onyx";
 import { LAMP_COUNT, type RoomUniforms } from "../interior/lighting";
+import { NOISE_GLSL, SAFE_COLOR_GLSL, SKY_GLSL } from "./common";
 
 /** Kaba dış görünüm ile ayrıntılı kat aynı desenle eriyerek yer değiştirir; hiçbir piksel iki kez çizilmez. */
 export const DITHER_GLSL = /* glsl */ `
 float dissolveNoise(vec2 pixel) { return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))); }
 `;
 
-export type RoomVariant = "plain" | "floor" | "paving" | "shelf" | "book" | "glass" | "light";
+export type RoomVariant = "plain" | "floor" | "paving" | "shelf" | "book" | "glass" | "light" | "onyx" | "cap";
 
 const VERTEX_HEAD = /* glsl */ `#include <common>
-varying vec3 vRoom;`;
+varying vec3 vRoom;
+flat varying float vLift;`;
 const VERTEX_TAIL = /* glsl */ `#include <project_vertex>
 vec4 roomPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 roomPosition = instanceMatrix * roomPosition;
 #endif
-vRoom = (modelMatrix * roomPosition).xyz;`;
+vRoom = (modelMatrix * roomPosition).xyz;
+/* Yalnızca çatı grubu eksende durup yükselir; kalkan parça kesilmez, erir. */
+vLift = abs(modelMatrix[3].x) + abs(modelMatrix[3].z) < 1e-4 && modelMatrix[3].y > 1e-4 ? 1.0 : 0.0;`;
 
 const FRAGMENT_HEAD = /* glsl */ `#include <common>
 varying vec3 vRoom;
@@ -25,21 +30,81 @@ uniform vec3 uLampColor[${LAMP_COUNT}];
 uniform vec4 uRoom;
 uniform vec3 uWarm;
 uniform float uDissolve;
+uniform float uLamp;
+/* x: çekirdek yarıçapı, y: çekirdeğin üst kotu, z: tavanın yarıçapı, w: tavan kotu. */
+uniform vec4 uShadow;
+/* x: cephenin ortalama yarıçapı, y: dönüş, z: dikme aralığı (rad), w: dikme var mı. */
+uniform vec4 uFacade;
+uniform float uOpen;
+uniform float uClipY;
+uniform float uRoofFade;
+uniform float uCapFade;
+flat varying float vLift;
+${SKY_GLSL}
+
+/** Güneşin odaya düşen payı: çekirdek, tavan ve cephe dikmeleri analitik olarak gölge yapar, gölge haritası yoktur. */
+float roomSun(vec3 p) {
+  vec3 d = uSunDirection;
+  if (d.y < 0.004) return 0.0;
+  float a = max(dot(d.xz, d.xz), 1e-4), b = dot(p.xz, d.xz), rr = dot(p.xz, p.xz);
+  float lit = 1.0;
+  float nearest = sqrt(max(rr - b * b / a, 0.0));
+  if (b < 0.0 && nearest < uShadow.x + 0.3 && p.y < uShadow.y - 0.02) {
+    float t = -b / a;
+    float soft = 0.03 + 0.016 * t;
+    float hit = (-b - sqrt(max(b * b - a * (rr - uShadow.x * uShadow.x), 0.0))) / a;
+    float over = smoothstep(-soft, soft, p.y + d.y * hit - uShadow.y);
+    lit *= mix(1.0, over, 1.0 - smoothstep(uShadow.x - soft, uShadow.x + soft, nearest));
+  }
+  float wide = b * b - a * (rr - uShadow.z * uShadow.z);
+  if (wide > 0.0) {
+    float root = sqrt(wide);
+    float leave = (-b + root) / a, enter = max((-b - root) / a, 0.0);
+    if (leave > 0.0) {
+      float soft = 0.05 + 0.014 * leave;
+      float covered = smoothstep(uShadow.w - soft, uShadow.w + soft, p.y + d.y * leave) * (1.0 - smoothstep(uShadow.w - 0.02, uShadow.w + 0.02, p.y + d.y * enter));
+      lit *= 1.0 - covered * (1.0 - uOpen);
+    }
+  }
+  if (uFacade.w > 0.5 && lit > 0.001) {
+    float t = (-b + sqrt(max(b * b - a * (rr - uFacade.x * uFacade.x), 0.0))) / a;
+    vec2 at = p.xz + d.xz * t;
+    float phi = atan(at.y, at.x) - uFacade.y;
+    float radius = uFacade.x * (1.0 + 0.13 * cos(3.0 * phi) - 0.022 * cos(6.0 * phi));
+    t = (-b + sqrt(max(b * b - a * (rr - radius * radius), 0.0))) / a;
+    at = p.xz + d.xz * t;
+    float height = p.y + d.y * t;
+    float bay = abs(fract((atan(at.y, at.x) - uFacade.y) / uFacade.z + 0.5) - 0.5);
+    float soft = 0.012 + 0.010 * t;
+    float bar = 1.0 - smoothstep(0.035, 0.035 + soft, bay);
+    bar = max(bar, 1.0 - smoothstep(0.05, 0.05 + soft * 1.4, abs(height - uRoom.x - 3.67)));
+    lit *= 1.0 - bar * 0.82 / (1.0 + soft * 9.0) * step(height, uClipY);
+  }
+  return lit;
+}
 #ifdef ROOM_FLOOR
 uniform sampler2D uShade;
 #endif
 ${DITHER_GLSL}`;
 
 const DISSOLVE = /* glsl */ `
-if (uDissolve < 0.999 && dissolveNoise(gl_FragCoord.xy) >= uDissolve) discard;
+float roomNoise = dissolveNoise(gl_FragCoord.xy);
+if (uDissolve < 0.999 && roomNoise >= uDissolve) discard;
+#ifdef ROOM_CAP
+if (roomNoise >= uCapFade) discard;
+#else
+if (vLift > 0.5) { if (roomNoise < uRoofFade) discard; }
+else if (vRoom.y > uClipY) discard;
+#endif
 `;
 
-/** Dış sahnenin ayı ve gök ışığı duvarların içinden geçmesin diye yalnızca odanın lambaları hesaplanır. */
+/** Dış sahnenin three.js ışıkları duvarların içinden geçmesin diye kapatılır; lambalar, güneş ve gök burada hesaplanır. */
 const LIGHTS = `${ShaderChunk.lights_fragment_begin.replace(/NUM_(DIR|HEMI)_LIGHTS/g, "0")}
 {
   float rise = vRoom.y - uRoom.x;
   float radial = length(vRoom.xz);
   vec3 worldNormal = inverseTransformDirection(geometryNormal, viewMatrix);
+  if (!(dot(worldNormal, worldNormal) > 0.5)) worldNormal = vec3(0.0, 1.0, 0.0);
   #ifndef ROOM_GLASS
   for (int i = 0; i < ${LAMP_COUNT}; i++) {
     vec3 toLamp = (viewMatrix * vec4(uLampPosition[i].xyz, 1.0)).xyz - geometryPosition;
@@ -53,10 +118,25 @@ const LIGHTS = `${ShaderChunk.lights_fragment_begin.replace(/NUM_(DIR|HEMI)_LIGH
     directLight.visible = true;
     RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
+  {
+    float sunFacing = dot(worldNormal, uSunDirection);
+    if (sunFacing > 0.0) {
+      directLight.direction = normalize((viewMatrix * vec4(uSunDirection, 0.0)).xyz);
+      directLight.color = uSunColor * mix(3.4, 4.6, uOpen) * roomSun(vRoom + worldNormal * 0.01);
+      directLight.visible = true;
+      RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    }
+    /* Camdan giren gök ışığı cepheye yaklaştıkça artar; kesit açıkken bütün plan göğü görür. */
+    float window = 0.16 + 0.62 * smoothstep(uRoom.w, uFacade.x, radial) * smoothstep(uRoom.y + 0.4, uRoom.y * 0.25, rise);
+    window = mix(window, 0.62 + 0.38 * worldNormal.y, max(uOpen, smoothstep(uShadow.z - 0.6, uShadow.z + 1.2, radial)));
+    irradiance += uSky * 2.6 * window * (1.0 + 1.1 * uOpen) * mix(1.0, 0.35, uNight);
+    /* Alçak güneş parkede yatık ve uzun kalır; yerden seken sıcak pay planı okunur tutar. */
+    irradiance += uSunColor * 0.42 * uOpen * (0.35 + 0.65 * max(worldNormal.y, 0.0));
+  }
   #endif
   /* Asma katın ve tavan kovasının gizli ışığı duvarları yıkar. */
   float cove = exp(-max(uRoom.y - rise, 0.0) * 0.85) * 0.55;
-  irradiance += uWarm * (0.26 + cove * 1.6 + 0.16 * smoothstep(0.0, 3.0, rise));
+  irradiance += uWarm * uLamp * (0.26 + cove * 1.6 * (1.0 - uOpen) + 0.16 * smoothstep(0.0, 3.0, rise));
 
   #ifdef ROOM_SHELF
   /* Her rafın altında, ön kenara gizlenmiş çizgi ışık: aydınlatma 1/d ile azalır. */
@@ -66,7 +146,7 @@ const LIGHTS = `${ShaderChunk.lights_fragment_begin.replace(/NUM_(DIR|HEMI)_LIGH
   vec2 radialNormal = vec2(dot(worldNormal.xz, vRoom.xz / radial), worldNormal.y);
   float facing = max(dot(radialNormal, toStrip / stripDistance), 0.0) * 0.8 + 0.2;
   float inShelf = step(radial, uRoom.w + 0.015) * step(rise, uRoom.y);
-  reflectedLight.directDiffuse += material.diffuseColor * uWarm * inShelf * facing * 0.30 / stripDistance;
+  reflectedLight.directDiffuse += material.diffuseColor * uWarm * uLamp * inShelf * facing * 0.30 / stripDistance;
   #endif
   #ifdef ROOM_FLOOR
   if (worldNormal.y > 0.6 && rise < 0.12) {
@@ -74,7 +154,7 @@ const LIGHTS = `${ShaderChunk.lights_fragment_begin.replace(/NUM_(DIR|HEMI)_LIGH
     vec4 shade = texture2D(uShade, vRoom.xz / 22.0 + 0.5);
     reflectedLight.directDiffuse *= shade.r;
     reflectedLight.directSpecular *= shade.r;
-    reflectedLight.directDiffuse += material.diffuseColor * uWarm * shade.g * 0.9;
+    reflectedLight.directDiffuse += material.diffuseColor * uWarm * uLamp * shade.g * 0.9;
     irradiance *= shade.r;
   }
   #endif
@@ -122,9 +202,14 @@ float glassFresnel = 0.04 + 0.96 * pow(1.0 - glassFacing, 5.0);
 /* Kamera levhanın içinden geçerken cam erir: kesit parlaması ve siyah kare oluşmaz. */
 float glassNear = smoothstep(0.35, 1.9, length(vViewPosition));
 float glassTint = mix(0.07, 0.62, glassFresnel) * glassNear;
-gl_FragColor = vec4(outgoingLight * glassNear, glassTint);`;
+vec3 glassRay = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+vec3 glassSky = skyColor(vec3(glassRay.x, max(glassRay.y, 0.02), glassRay.z)) * glassFresnel * (1.0 - uNight) * 0.6;
+gl_FragColor = vec4((outgoingLight + glassSky) * glassNear, glassTint * mix(0.7, 1.0, uNight));`;
 
-const DEFINES: Partial<Record<RoomVariant, Record<string, string>>> = { floor: { ROOM_FLOOR: "" }, paving: { ROOM_FLOOR: "", ROOM_JOINTS: "" }, glass: { ROOM_GLASS: "" }, shelf: { ROOM_SHELF: "" }, book: { ROOM_SHELF: "", ROOM_BOOK: "" } };
+const ONYX_EMISSION = /* glsl */ `#include <emissivemap_fragment>
+totalEmissiveRadiance += onyxGlow(vOnyx, vRoom, cameraPosition);`;
+
+const DEFINES: Partial<Record<RoomVariant, Record<string, string>>> = { floor: { ROOM_FLOOR: "" }, paving: { ROOM_FLOOR: "", ROOM_JOINTS: "" }, glass: { ROOM_GLASS: "" }, shelf: { ROOM_SHELF: "" }, book: { ROOM_SHELF: "", ROOM_BOOK: "" }, cap: { ROOM_CAP: "" } };
 
 /** Standart PBR malzemesini katın ışığına bağlar. Aynı türdeki malzemeler bütün katlarda tek programı paylaşır. */
 export function patchRoomMaterial(material: Material, uniforms: RoomUniforms, variant: RoomVariant) {
@@ -133,10 +218,10 @@ export function patchRoomMaterial(material: Material, uniforms: RoomUniforms, va
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace("#include <common>", VERTEX_HEAD).replace("#include <project_vertex>", VERTEX_TAIL);
-    let fragment = shader.fragmentShader.replace("#include <common>", FRAGMENT_HEAD).replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>${DISSOLVE}`);
+    let fragment = shader.fragmentShader.replace("#include <opaque_fragment>", `${SAFE_COLOR_GLSL}\n#include <opaque_fragment>`).replace("#include <common>", FRAGMENT_HEAD).replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>${DISSOLVE}`);
     if (variant === "light") {
       shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nattribute vec2 aMeta;\nuniform float uSwitch[6];\nvarying float vPower;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvPower = uSwitch[int(aMeta.y + 0.5)];");
-      fragment = fragment.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying float vPower;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vPower;");
+      fragment = fragment.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying float vPower;").replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vPower * mix(0.5, 1.0, uLamp);");
     } else {
       fragment = fragment.replace("#include <lights_fragment_begin>", LIGHTS).replace("#include <aomap_fragment>", OCCLUSION);
     }
@@ -144,6 +229,10 @@ export function patchRoomMaterial(material: Material, uniforms: RoomUniforms, va
       shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nattribute vec2 aBook;\nvarying vec4 vBook;").replace("#include <begin_vertex>", BOOK_VERTEX);
       fragment = fragment.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying vec4 vBook;\nfloat bookGilt = 0.0;").replace("#include <color_fragment>", BOOK_FRAGMENT)
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.85, bookGilt);\nroughnessFactor = mix(roughnessFactor, 0.34, bookGilt);");
+    }
+    if (variant === "onyx") {
+      shader.vertexShader = shader.vertexShader.replace("varying vec3 vRoom;", "varying vec3 vRoom;\nvarying vec2 vOnyx;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvOnyx = uv;");
+      fragment = fragment.replace("varying vec3 vRoom;", `varying vec3 vRoom;\nvarying vec2 vOnyx;\n${NOISE_GLSL}${ONYX_GLSL}`).replace("#include <emissivemap_fragment>", ONYX_EMISSION);
     }
     if (variant === "paving") fragment = fragment.replace("#include <color_fragment>", PAVING_JOINTS);
     if (variant === "glass") fragment = fragment.replace("#include <opaque_fragment>", GLASS_OUTPUT).replace("#include <premultiplied_alpha_fragment>", "");

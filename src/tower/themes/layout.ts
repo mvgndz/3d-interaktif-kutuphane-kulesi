@@ -42,3 +42,6 @@ export function layoutNook(theme: ThemeId, at: (across: number, depth: number) =
   const [globe, orrery] = [at(-0.52, 0.62), at(0.68, 0.52)];
   return { layout: { theme, globe, orrery }, colliders: [circle("dunya-kuresi", globe, 0.5), circle("orrery", orrery, 0.32)] };
 }
+
+/** Çatı katının sabitleri: piyanonun açısı ve köşkün taşıyıcı kolonları (derece). */
+export const layoutRoof = { pianoTurn: 0.42, columns: [66, 148, 202, 278, 294] } as const;

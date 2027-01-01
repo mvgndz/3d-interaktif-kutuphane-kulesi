@@ -57,10 +57,13 @@ test.describe("hareket azaltma açıkken", () => {
     await page.keyboard.press("Escape");
     await expect(tower(page).getByRole("region", { name: "Edebiyat" })).toHaveCount(0);
 
-    await tower(page).getByRole("button", { name: "Katlar" }).click();
-    const guide = tower(page).getByRole("region", { name: "Kat rehberi" });
-    await expect(guide.getByRole("listitem")).toHaveCount(5);
-    await guide.getByRole("button", { name: /Düşünce/ }).click();
+    await tower(page).getByRole("button", { name: "Kat seç" }).click();
+    const floors = tower(page).getByRole("list", { name: "Katlar" });
+    // Altı kat ve giriş; çatı katı en üsttedir.
+    await expect(floors.getByRole("listitem")).toHaveCount(7);
+    await expect(floors.getByRole("listitem").first()).toContainText("Çatı Katı");
+    await expectAccessible(page);
+    await floors.getByRole("button", { name: /Düşünce/ }).click();
     await expect(page).toHaveURL(/\/\?kat=4$/);
     await expectPhase(page, "inside");
     await expect(tower(page).getByRole("status")).toHaveText("Kat 4 · Okuma Salonu");

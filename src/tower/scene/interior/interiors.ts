@@ -1,5 +1,6 @@
 import { DirectionalLight, HalfFloatType, HemisphereLight, Scene, Vector3, WebGLRenderTarget, type Group, type PerspectiveCamera, type PMREMGenerator, type Texture, type WebGLRenderer } from "three";
 import { graded, HEX } from "../palette";
+import type { SceneUniforms } from "../shaders/common";
 import { TaskQueue, type Task } from "../tasks";
 import { loadFonts } from "../textures/lettering";
 import { INTERIOR_SURFACES, type TextureLibrary } from "../textures/library";
@@ -41,6 +42,7 @@ export class Interiors {
     private readonly plans: readonly FloorPlan[],
     private readonly contents: readonly FloorContent[],
     private readonly library: TextureLibrary,
+    private readonly uniforms: SceneUniforms,
   ) {}
 
   connect(gpu: Gpu): () => void {
@@ -126,7 +128,7 @@ export class Interiors {
   private *build(level: number): Task {
     yield* this.loadSurfaces();
     const plan = this.plans[level - 1]!;
-    const interior = yield* buildFloorInterior(plan, this.profile, this.library, this.contents[level - 1]!);
+    const interior = yield* buildFloorInterior(plan, this.profile, this.library, this.contents[level - 1]!, this.uniforms);
     const { renderer, camera, generator, environment, parent } = this.gpu!;
 
     // Sahnedeki ışık sayısı program anahtarına girer; prova sahnesi aynı sayıda ışık taşır.
@@ -136,6 +138,8 @@ export class Interiors {
     stage.add(interior.group, new HemisphereLight(), new DirectionalLight());
     interior.materials.setEnvironment(environment);
     interior.lighting.uniforms.uDissolve.value = 1;
+    // Kesit kapağının programı da provada derlenir; kat açılırken takılma olmaz.
+    if (interior.cap) interior.cap.visible = true;
     interior.update(0, 900);
     yield;
 
@@ -153,6 +157,7 @@ export class Interiors {
       target.dispose();
       yield;
     }
+    if (interior.cap) interior.cap.visible = false;
 
     // Salonun ortasından bir kez küp çekim: pirinç ve camda odanın kendisi yansır, dolaylı ışık da buradan gelir.
     const { fire } = plan.furniture;

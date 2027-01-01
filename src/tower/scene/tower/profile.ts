@@ -11,6 +11,8 @@ export const GALLERY_HEIGHT = 3.62;
 export const SHELF_PITCH = 0.52;
 export const SHELF_DEPTH = 0.36;
 export const SHELF_BAYS = 24;
+/** Kat kesitinin geçtiği yükseklik: altıncı raf tahtasının hemen üstü; raflar tahtada biter, içi görünmez. */
+export const SECTION_HEIGHT = 6 * SHELF_PITCH + 0.022;
 export const CROWN_HEIGHT = 8.6;
 export const ENTRANCE_ANGLE = Math.PI / 2;
 

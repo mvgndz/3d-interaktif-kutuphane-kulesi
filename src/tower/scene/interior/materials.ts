@@ -45,6 +45,7 @@ export function createRoomMaterials(library: TextureLibrary, design: FloorDesign
     paving: surface("paving", { ...stone, color: new Color(HEX.travertine).multiplyScalar(1.12), roughness: 0.62, bumpScale: 0.5 }),
     stone: surface("plain", { ...stone, color: new Color(HEX.travertine).multiplyScalar(1.12), roughness: 0.92, bumpScale: 0.9 }),
     wood: surface("plain", { ...walnut, color: design.wood, roughness: 0.92, bumpScale: 0.6 }),
+    deck: surface("floor", { ...walnut, color: new Color(design.wood).lerp(new Color("#b9b4ac"), 0.45).multiplyScalar(1.25), roughness: 0.9, bumpScale: 0.7, envMapIntensity: 0.6 }),
     shelf: surface("shelf", { ...walnut, color: design.wood, roughness: 0.95, bumpScale: 0.6, envMapIntensity: 0.6 }),
     boucle: surface("plain", { ...boucle, roughness: 0.94, bumpScale: 1.15, envMapIntensity: 0.9 }),
     carpet: surface("floor", { ...carpet, roughness: 0.98, bumpScale: 1.5, envMapIntensity: 0.6 }),
@@ -53,6 +54,8 @@ export function createRoomMaterials(library: TextureLibrary, design: FloorDesign
     matte: surface("plain", { color: "#ffffff", roughness: 0.62, metalness: 0.05 }),
     leaf: surface("plain", { color: "#ffffff", roughness: 0.5, metalness: 0, side: DoubleSide }),
     books: surface("book", { color: "#ffffff", vertexColors: false, roughness: 0.74, metalness: 0, envMapIntensity: 0.5 }),
+    onyx: surface("onyx", { color: "#8a5a2a", roughness: 0.16, metalness: 0, envMapIntensity: 0.55 }),
+    cap: surface("cap", { color: new Color("#252320").multiplyScalar(2.1), roughness: 0.82, metalness: 0, envMapIntensity: 0.5 }),
     light, sign, art, glass,
     setEnvironment: (texture) => {
       for (const material of all) if (!(material instanceof MeshBasicMaterial)) material.envMap = texture;

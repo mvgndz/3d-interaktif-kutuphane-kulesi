@@ -23,11 +23,12 @@ const COLLECTIONS = {
 
 const loadShelf = async ({ where, orderBy }: Shelf) => {
   const active = { isActive: true, ...where };
-  const [bookCount, books] = await Promise.all([
-    db.book.count({ where: active }),
+  const [summary, books] = await Promise.all([
+    db.book.aggregate({ where: active, _count: { _all: true }, _min: { price: true }, _max: { price: true } }),
     db.book.findMany({ where: active, orderBy, take: BOOKS_PER_FLOOR, include: bookCardInclude }),
   ]);
-  return { bookCount, books: books.map(toBookCard) };
+  const { min, max } = { min: summary._min.price, max: summary._max.price };
+  return { bookCount: summary._count._all, priceRange: min === null || max === null ? null : { min, max }, books: books.map(toBookCard) };
 };
 
 type Draft = Omit<TowerFloor, "level" | "theme">;
@@ -42,6 +43,16 @@ async function loadLobby(): Promise<{ floor: Draft; source: Collection }> {
     if (floor.bookCount >= MIN_LOBBY_BOOKS) return { floor, source };
   }
   return { floor: await loadCollection(COLLECTIONS.arrivals), source: COLLECTIONS.arrivals };
+}
+
+/** Çatı katı, başka katta olmayan bir koleksiyonu taşır. Öyle bir koleksiyon yoksa ya da boşsa çatı katı açılmaz. */
+async function loadRoof(used: ReadonlySet<Collection>): Promise<Draft | null> {
+  for (const source of [COLLECTIONS.featured, COLLECTIONS.arrivals, COLLECTIONS.onSale]) {
+    if (used.has(source)) continue;
+    const floor = await loadCollection(source);
+    if (floor.bookCount > 0) return { ...floor, name: `Çatı Katı & ${floor.name}` };
+  }
+  return null;
 }
 
 /**
@@ -65,14 +76,19 @@ export async function loadTowerFloors(): Promise<TowerFloor[]> {
       }),
     )),
   ];
+  const used = new Set<Collection>([lobby.source]);
   for (const collection of [COLLECTIONS.arrivals, COLLECTIONS.onSale, COLLECTIONS.featured]) {
     if (drafts.length >= MIN_FLOORS) break;
-    if (collection === lobby.source) continue;
+    if (used.has(collection)) continue;
     const floor = await loadCollection(collection);
-    if (floor.bookCount > 0) drafts.push(floor);
+    if (floor.bookCount === 0) continue;
+    drafts.push(floor);
+    used.add(collection);
   }
   const themes = assignThemes(drafts);
-  return drafts.map((draft, index) => ({ ...draft, level: index + 1, theme: themes[index]! }));
+  const floors = drafts.map((draft, index): TowerFloor => ({ ...draft, level: index + 1, theme: themes[index]! }));
+  const roof = await loadRoof(used);
+  return roof ? [...floors, { ...roof, level: floors.length + 1, theme: "literature", isRoof: true }] : floors;
 }
 
 export const getTowerFloors = cachedCatalog("tower-floors", loadTowerFloors);

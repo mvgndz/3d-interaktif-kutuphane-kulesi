@@ -1,6 +1,7 @@
 import { AdditiveBlending, DirectionalLight, Group, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PMREMGenerator, RingGeometry, Vector2, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from "three";
 import { DragInput } from "../controls/drag-input";
-import { applyPose, type ViewInsets } from "../controls/pose";
+import { applyPose, createPose, type CameraPose, type ViewInsets } from "../controls/pose";
+import type { SnapshotStudio } from "../snapshots/studio";
 import type { WalkInput } from "../walk/walk-rig";
 import { createEnvironment } from "./environment";
 import type { FloorContent } from "./interior/floor-interior";
@@ -8,10 +9,15 @@ import type { Point } from "./interior/colliders";
 import { Interiors } from "./interior/interiors";
 import { ladderCollider, LADDER_TRAVEL, zoneAt, type Hotspot, type HotspotId, type SurfaceType, type ZoneId } from "./interior/plan";
 import { Journey, type Phase, type Place } from "./journey";
-import { createSceneUniforms } from "./shaders/common";
+import { dayPartOf, towerClock } from "../time/clock";
+import { createDaylight, sampleDaylight } from "../time/daylight";
+import { closeInterior, Cutaway } from "./cutaway";
+import { createSceneUniforms, writeDaylight } from "./shaders/common";
+import { RoomViewer } from "./room-viewer";
 import { createSkyline, type Skyline } from "./skyline/skyline";
+import { STOPS, type StopId } from "./street";
 import { TextureLibrary } from "./textures/library";
-import { FLOOR_HEIGHT } from "./tower/profile";
+import { FLOOR_HEIGHT, SECTION_HEIGHT } from "./tower/profile";
 import { createTower, type Tower } from "./tower/tower";
 
 export type Highlight = { hovered: number | null; selected: number | null };
@@ -25,6 +31,8 @@ export type InsideListener = {
   onZone: (zone: ZoneId) => void;
   onStep: (surface: SurfaceType) => void;
   onWalked: () => void;
+  /** Kesit tam açıldığında kat numarası, kapanmaya başlayınca null. */
+  onOpen: (level: number | null) => void;
 };
 /** Etkileşim tuşunun ve etiketin menzili (m). */
 const REACH = 2.7;
@@ -34,6 +42,8 @@ const BUDGET = { idle: 4, moving: 5 };
 /** Açılıştan bu kadar kare sonra dokular ve lobi sessizce hazırlanmaya başlar. */
 const WARM_UP_FRAMES = 45;
 const REVEAL_SECONDS = 0.55;
+/** Kat kartının ve sağdaki kat listesinin genişliği (piksel). */
+const CARD = { width: 350, list: 310 };
 
 function createRing(inner: number, outer: number) {
   const material = new MeshBasicMaterial({ color: "#ffd18a", transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending });
@@ -49,6 +59,14 @@ export class TowerWorld {
   readonly tower: Tower;
   readonly input = new DragInput();
   /** Zeminde iki halka: üzerine gelinen nesnenin altında ve gidilen yerde. */
+  readonly viewer: RoomViewer;
+  private readonly cut: Cutaway;
+  private openLevel: number | null = null;
+  private pins: readonly (HTMLElement | null)[] = [];
+  /** Oda görünümü bir sonraki karede, arka planı çekildikten sonra açılır. */
+  private nextRoom: { level: number; index: number } | null = null;
+  private litStop: StopId | null = null;
+  private wantsStopShots = false;
   private readonly halo = createRing(0.86, 1);
   private readonly mark = createRing(0.62, 1);
   private inside: InsideListener | null = null;
@@ -65,6 +83,10 @@ export class TowerWorld {
   private readonly interiors: Interiors;
   private readonly library = new TextureLibrary();
   private readonly uniforms = createSceneUniforms();
+  private readonly daylight = createDaylight();
+  private readonly sun = new DirectionalLight("#ffffff", 1);
+  private readonly fill = new HemisphereLight("#33486e", "#2a1c10", 1);
+  private shownTime = -1;
   private readonly skyline: Skyline;
   private readonly anchor = new Vector3();
   private readonly edge = new Vector3();
@@ -79,20 +101,20 @@ export class TowerWorld {
   private lastPhase: Phase = "outside";
   private culled: number | null = null;
 
-  constructor(private readonly camera: PerspectiveCamera, brand: string, contents: readonly FloorContent[]) {
-    this.tower = createTower(contents.map(({ theme }) => theme), brand, this.uniforms, this.library);
-    this.skyline = createSkyline(this.uniforms, contents.length, this.tower.profile.roofY);
-    this.interiors = new Interiors(this.tower.profile, this.tower.plans, contents, this.library);
+  constructor(private readonly camera: PerspectiveCamera, brand: string, contents: readonly FloorContent[], private readonly studio: SnapshotStudio) {
+    this.tower = createTower(contents.map(({ theme }) => theme), contents.at(-1)?.isRoof === true, brand, this.uniforms, this.library);
+    this.skyline = createSkyline(this.uniforms, this.tower.profile.floorCount, this.tower.profile.roofY);
+    this.interiors = new Interiors(this.tower.profile, this.tower.plans, contents, this.library, this.uniforms);
+    this.viewer = new RoomViewer(this.group);
+    this.cut = new Cutaway(this.tower.profile);
     this.journey = new Journey(this.tower.profile, this.tower.plans, (level) => this.interiors.get(level) !== null);
     this.reveal = Array.from({ length: contents.length + 1 }, () => 0);
-    const moon = new DirectionalLight("#9db8e6", 0.75);
-    moon.position.set(-60, 55, -40);
     this.journey.walk.obstacles = () => {
       const { level } = this.journey.place;
-      return level === null ? [] : [ladderCollider(this.tower.plans[level - 1]!, this.interiors.get(level)?.ladder.value ?? 0)];
+      return level === null || this.tower.plans[level - 1]!.design.isRoof ? [] : [ladderCollider(this.tower.plans[level - 1]!, this.interiors.get(level)?.ladder.value ?? 0)];
     };
     this.journey.walk.onStep = (surface) => this.inside?.onStep(surface);
-    this.group.add(this.skyline.group, this.tower.group, this.halo, this.mark, new HemisphereLight("#33486e", "#2a1c10", 0.9), moon);
+    this.group.add(this.skyline.group, this.tower.group, this.halo, this.mark, this.fill, this.sun);
   }
 
   /** GPU'ya bağlanır; dönen işlev her şeyi bırakır. Aynı nesne yeniden bağlanabilir. */
@@ -101,7 +123,10 @@ export class TowerWorld {
     const environment = createEnvironment(generator);
     scene.environment = environment.texture;
     const disconnect = this.interiors.connect({ renderer, camera: this.camera, generator, environment: environment.texture, parent: this.group });
+    const release = this.studio.connect(renderer, scene, this.interiors.samples);
     return () => {
+      this.viewer.close();
+      release();
       disconnect();
       scene.environment = null;
       environment.dispose();
@@ -121,6 +146,8 @@ export class TowerWorld {
 
   setReducedMotion(value: boolean) {
     this.journey.setReducedMotion(value);
+    this.cut.reducedMotion = value;
+    this.viewer.rig.reducedMotion = value;
   }
 
   setSamples(samples: number | null) {
@@ -130,8 +157,6 @@ export class TowerWorld {
   setHighlight(highlight: Highlight) {
     this.highlight = highlight;
     const { selected, hovered } = highlight;
-    const portal = selected === null ? null : this.tower.plans[selected - 1]!.portal;
-    if (this.journey.place.level === null) this.journey.orbit.setFocus(selected, portal ? Math.atan2(portal.z, portal.x) : 0);
     // Üzerine gelinen kat, tıklanmadan hazırlanmaya başlar.
     const next = selected ?? hovered;
     if (next !== null) this.interiors.prepare(next);
@@ -140,6 +165,87 @@ export class TowerWorld {
   go(place: Place) {
     if (place.level !== null) this.interiors.prepare(place.level);
     this.journey.go(place);
+  }
+
+  /** Kesitteki veya meydandaki numaralar; ekrandaki yerleri her karede burada yazılır. */
+  setPins(elements: readonly (HTMLElement | null)[]) {
+    this.pins = elements;
+  }
+
+  /** Meydandaki kart üzerine gelinen yeri aydınlatır. */
+  lightStop(stop: StopId | null) {
+    this.litStop = stop;
+  }
+
+  openRoom(level: number, index: number) {
+    this.interiors.prepare(level);
+    this.nextRoom = { level, index };
+  }
+
+  /** Oda penceresi kapanır. `isWalking` ise aynı göz aynı yöne bakarak yürümeye başlar. */
+  closeRoom(isWalking: boolean) {
+    this.nextRoom = null;
+    if (!this.viewer.active) return;
+    if (isWalking) {
+      this.journey.arriveAt(this.viewer.update(0, false));
+      const interior = this.interiors.get(this.cut.level ?? 0);
+      if (interior) closeInterior(interior);
+      this.cut.snap(null);
+    }
+    this.viewer.close();
+  }
+
+  /** Odanın mini görselini ister; hazırsa ve gün dilimi aynıysa bir şey yapılmaz. */
+  requestRoomShot(level: number, index: number) {
+    const room = this.tower.plans[level - 1]?.rooms[index];
+    if (!room || !this.interiors.get(level)) return;
+    const pose = createPose();
+    const { x, y, z } = room.cameraPose360;
+    const heading = MathUtils.degToRad(room.defaultHeadingDeg);
+    pose.position.set(x, y, z);
+    pose.target.set(x + Math.sin(heading) * 5, y - 0.45, z - Math.cos(heading) * 5);
+    pose.fov = 66;
+    this.studio.request({ key: `oda-${level}-${index}`, part: dayPartOf(towerClock.value), pose, stage: () => this.stageRoom(level) });
+  }
+
+  /** Meydan kartları; lobinin ayrıntısı camdan görünmeye başlayınca çekilir. */
+  requestStopShots() {
+    this.wantsStopShots = true;
+  }
+
+  private shootStops() {
+    this.wantsStopShots = false;
+    for (const stop of STOPS) {
+      const pose = createPose();
+      pose.position.set(stop.position.x, stop.position.y, stop.position.z);
+      pose.target.set(stop.target.x, stop.target.y, stop.target.z);
+      pose.fov = stop.fov * 0.8;
+      this.studio.request({ key: `durus-${stop.id}`, part: dayPartOf(towerClock.value), pose, stage: () => () => undefined });
+    }
+  }
+
+  /** Mini görsel için katı kapalı ve içeriden görünür hâle getirir; dönen işlev sahneyi olduğu gibi geri koyar. */
+  private stageRoom(level: number): () => void {
+    const interior = this.interiors.get(level)!;
+    const { uDissolve } = interior.lighting.uniforms;
+    const [dissolve, isVisible, swap] = [uDissolve.value, interior.group.visible, this.uniforms.uSwap.value[level]!];
+    this.cut.isMasked = true;
+    this.cut.apply(this.uniforms, this.interiors.get(this.cut.level ?? 0));
+    uDissolve.value = 1;
+    interior.group.visible = true;
+    interior.update(this.uniforms.uTime.value, this.size.pixelScale);
+    this.uniforms.uSwap.value[level] = 1;
+    this.tower.setOpen(null);
+    this.tower.setInside(level);
+    return () => {
+      this.cut.isMasked = this.viewer.active !== null;
+      this.cut.apply(this.uniforms, this.interiors.get(this.cut.level ?? 0));
+      uDissolve.value = dissolve;
+      interior.group.visible = isVisible;
+      this.uniforms.uSwap.value[level] = swap;
+      this.tower.setInside(this.culled);
+      this.tower.setOpen(this.cut.isOpen && !this.cut.isMasked ? this.cut.level : null);
+    };
   }
 
   listen(onPhase: (phase: Phase) => void, onAmbience: AmbienceListener): () => void {
@@ -169,6 +275,13 @@ export class TowerWorld {
     return this.journey.walk.input;
   }
 
+  /** Nesnelerine dokunulabilen kat: içinde durulan ya da kesiti açık olan. */
+  private get reachable() {
+    if (this.viewer.active) return null;
+    const { phase } = this.journey;
+    return phase === "inside" || (phase === "model" && this.cut.isOpen) ? this.plan : null;
+  }
+
   private get plan() {
     const { level } = this.journey.place;
     return level === null ? null : this.tower.plans[level - 1]!;
@@ -181,7 +294,7 @@ export class TowerWorld {
 
   /** Tıklama: önce nesne, yürürken boş zemin. */
   click() {
-    if (this.journey.phase !== "inside" || !this.pointer || this.input.isDragging) return;
+    if (!this.reachable || !this.pointer || this.input.isDragging) return;
     const { spot, ground } = this.aim(this.pointer);
     if (spot) this.activate(spot.id);
     else if (ground && this.journey.isWalking) this.walkTo(ground);
@@ -228,9 +341,12 @@ export class TowerWorld {
     const flat = ray.x ** 2 + ray.z ** 2;
     const toward = eye.x * ray.x + eye.z * ray.z;
     const reach = toward ** 2 - flat * (eye.x ** 2 + eye.z ** 2 - (plan.frame.core + 0.2) ** 2);
-    const wall = reach > 0 && toward < 0 ? (-toward - Math.sqrt(reach)) / flat : Infinity;
+    let wall = reach > 0 && toward < 0 ? (-toward - Math.sqrt(reach)) / flat : Infinity;
+    const isModel = this.journey.phase === "model";
+    // Maketten bakarken kesilen çekirdeğin üstünden arkası görülür.
+    if (isModel && eye.y + ray.y * wall > plan.frame.y + SECTION_HEIGHT) wall = Infinity;
     let spot: Hotspot | null = null;
-    let nearest = Math.min(wall, 9);
+    let nearest = Math.min(wall, isModel ? 200 : 9);
     for (const item of this.hotspotsOf(plan)) {
       const [dx, dy, dz] = [item.position.x - eye.x, item.position.y - eye.y, item.position.z - eye.z];
       const along = dx * ray.x + dy * ray.y + dz * ray.z;
@@ -254,7 +370,7 @@ export class TowerWorld {
 
   private updateInside(delta: number) {
     const { journey } = this;
-    const plan = journey.phase === "inside" ? this.plan : null;
+    const plan = this.reachable;
     let spot: Hotspot | null = null;
     if (plan) {
       if (this.pointer && !this.input.isDragging) spot = this.aim(this.pointer).spot;
@@ -284,7 +400,8 @@ export class TowerWorld {
       if (at && plan) { ring.position.set(at.x, plan.frame.y + 0.028, at.z); ring.scale.setScalar(radius); }
     };
     show(this.halo, spot ? spot.position : null, spot ? spot.radius : 1, 0.5);
-    show(this.mark, journey.isWalking ? journey.walk.destination : null, 0.2, 0.75);
+    if (journey.phase === "street") this.showStop(delta);
+    else show(this.mark, journey.isWalking ? journey.walk.destination : null, 0.2, 0.75);
 
     if (this.label && spot) {
       const { x, y, z } = this.anchor.set(spot.position.x, spot.position.y + Math.min(0.62, spot.radius * 0.72), spot.position.z).project(this.camera);
@@ -296,6 +413,32 @@ export class TowerWorld {
       const { x, z } = journey.walk.position;
       this.radar.setAttribute("transform", `translate(${x.toFixed(2)} ${z.toFixed(2)}) rotate(${(90 - (journey.walk.heading * 180) / Math.PI).toFixed(1)})`);
     }
+  }
+
+  private showStop(delta: number) {
+    const stop = STOPS.find(({ id }) => id === (this.litStop ?? this.journey.place.stop));
+    const { mark } = this;
+    mark.material.opacity += ((stop ? 0.8 : 0) - mark.material.opacity) * (1 - Math.exp(-delta * 6));
+    if (stop) {
+      mark.position.set(stop.mark.x, stop.mark.y + 0.06, stop.mark.z);
+      mark.scale.setScalar(stop.id === "havuz" ? 3.2 : 1.5);
+    }
+  }
+
+  /** Numaralı pinleri yerlerine koyar; kameranın arkasında kalan gizlenir. */
+  private updatePins() {
+    if (this.pins.length === 0) return;
+    const { phase, place } = this.journey;
+    const points = this.viewer.active ? [] : phase === "street" ? STOPS.map(({ mark }) => ({ x: mark.x, y: mark.y + 1.3, z: mark.z })) : phase === "model" && this.cut.isOpen ? this.tower.plans[place.level! - 1]!.rooms.map(({ pin }) => pin) : [];
+    const { width, height } = this.size;
+    this.pins.forEach((element, index) => {
+      if (!element) return;
+      const point = points[index];
+      const at = point ? this.anchor.set(point.x, point.y, point.z).project(this.camera) : null;
+      const isShown = at !== null && at.z < 1 && Math.abs(at.x) < 0.98 && Math.abs(at.y) < 0.98;
+      element.dataset.acik = String(isShown);
+      if (isShown) element.style.transform = `translate3d(${((at.x * 0.5 + 0.5) * width).toFixed(1)}px, ${((0.5 - at.y * 0.5) * height).toFixed(1)}px, 0)`;
+    });
   }
 
   /** Kat etiketini ve geçiş örtüsünü taşıyan DOM öğeleri; konum ve saydamlıkları her karede burada yazılır. */
@@ -314,34 +457,97 @@ export class TowerWorld {
     this.frames += 1;
     this.uniforms.uTime.value += step;
     const { journey } = this;
-    this.input.handler = journey.handler;
+    this.updateTime(step);
+    if (this.nextRoom) this.showNextRoom();
+    this.input.handler = this.viewer.active ? this.viewer.rig : journey.handler;
     const pose = journey.update(step, this.input.isPressed);
-    applyPose(this.camera, pose, this.size.width, this.size.height);
+    applyPose(this.camera, this.viewer.active ? this.viewer.update(step, this.input.isPressed) : pose, this.size.width, this.size.height);
 
     if (this.frames === WARM_UP_FRAMES) this.interiors.prepareTextures();
     // "İçeri Gir" lobiye götürür; okur henüz bir şey seçmediyse önce orası hazırlanır.
     if (this.frames > WARM_UP_FRAMES && journey.phase === "outside" && this.interiors.isIdle) this.interiors.prepare(this.highlight.selected ?? 1);
     this.interiors.run(journey.phase === "moving" ? BUDGET.moving : BUDGET.idle);
 
+    this.updateCut(step);
     this.updateFloors(step);
     this.updateGlow(step);
     this.updateTag();
     this.updateInside(step);
+    this.updatePins();
+    if (this.wantsStopShots && journey.phase === "street" && (this.reveal[1] ?? 0) >= 1) this.shootStops();
+    if (journey.phase !== "moving" && this.nextRoom === null) this.studio.run();
     if (this.veil) this.veil.style.opacity = journey.veil.toFixed(3);
 
     if (journey.phase !== this.lastPhase) {
       this.lastPhase = journey.phase;
       this.onPhase?.(journey.phase);
-      this.interiors.keep(journey.shownLevels);
+      this.interiors.keep(this.shownLevels);
+      if (journey.phase === "street") this.interiors.prepare(1);
     }
-    this.onAmbience?.(journey.indoor, step > 0 ? this.lastPosition.distanceTo(pose.position) / step : 0);
+    this.onAmbience?.(this.viewer.active ? 1 : journey.indoor, step > 0 ? this.lastPosition.distanceTo(pose.position) / step : 0);
     this.lastPosition.copy(pose.position);
+  }
+
+  /** Ayrıntısı çizilen katlar: bulunulan, geçilen ve kesiti henüz kapanmamış olan. Meydanda lobi camdan görünür. */
+  private get shownLevels(): number[] {
+    const levels = [...this.journey.shownLevels, this.cut.activeLevel, this.journey.place.frame === "street" ? 1 : null].filter((level) => level !== null);
+    return [...new Set(levels)];
+  }
+
+  private showNextRoom() {
+    const { level, index } = this.nextRoom!;
+    const room = this.tower.plans[level - 1]?.rooms[index];
+    if (!room || !this.interiors.get(level)) return;
+    this.nextRoom = null;
+    const pose: CameraPose = { ...this.journey.pose, shiftX: 0, shiftY: 0 };
+    this.studio.capture("arka", pose, dayPartOf(towerClock.value));
+    this.viewer.open(level, room);
+  }
+
+  /** Kesit: kat ayrıntısı hazır olunca açılır, yer değişince önce kapanır. */
+  private updateCut(delta: number) {
+    const { journey, cut } = this;
+    const wanted = journey.place.frame === "model" ? journey.place.level : null;
+    const isReady = wanted !== null && (this.reveal[wanted] ?? 0) >= 1;
+    if (journey.isCut && journey.veil > 0.99) {
+      const old = this.interiors.get(cut.level ?? 0);
+      if (old && cut.level !== wanted) closeInterior(old);
+      cut.snap(wanted !== null && this.interiors.get(wanted) ? wanted : null);
+    } else cut.update(delta, wanted, isReady);
+    cut.isMasked = this.viewer.active !== null;
+    cut.apply(this.uniforms, this.interiors.get(cut.level ?? 0));
+    // Tam açılınca kalkan katlar hiç gönderilmez; kapanmaya başladığı karede geri gelir.
+    this.tower.setOpen(cut.isOpen && !cut.isMasked ? cut.level : null);
+    const open = cut.isOpen && journey.phase === "model" ? cut.level : null;
+    if (open !== this.openLevel) {
+      this.openLevel = open;
+      this.inside?.onOpen(open);
+    }
+  }
+
+  /** Saat değiştiyse bütün ışıkları yazar; tek maliyeti uniform güncellemesidir. */
+  private updateTime(delta: number) {
+    towerClock.update(delta);
+    if (towerClock.value === this.shownTime) return;
+    this.shownTime = towerClock.value;
+    const light = sampleDaylight(this.shownTime, this.daylight);
+    writeDaylight(this.uniforms, light);
+    this.sun.position.copy(light.direction).multiplyScalar(100);
+    this.sun.color.setRGB(light.sun.x, light.sun.y, light.sun.z);
+    this.sun.intensity = 3.1;
+    this.fill.color.setRGB(light.sky.x, light.sky.y, light.sky.z);
+    this.fill.groundColor.setRGB(0.3 * light.sky.x + 0.06 * light.sun.x + 0.016, 0.28 * light.sky.y + 0.05 * light.sun.y + 0.009, 0.26 * light.sky.z + 0.04 * light.sun.z + 0.004);
+    this.fill.intensity = 1.9;
+  }
+
+  get bloomThreshold() {
+    return this.daylight.bloom;
   }
 
   /** Ayrıntılı kat, kaba hâlinin yerini noktasal erimeyle alır ve dönüşte aynı yoldan geri verir. */
   private updateFloors(delta: number) {
     const { journey } = this;
-    const shown = journey.shownLevels;
+    const shown = this.shownLevels;
     const swap = this.uniforms.uSwap.value;
     for (let level = 1; level < this.reveal.length; level += 1) {
       const interior = this.interiors.get(level);
@@ -357,7 +563,7 @@ export class TowerWorld {
     }
 
     // Camı geçip oturunca dışarının görünmeyen katları çizimden çıkar.
-    const level = journey.phase === "inside" ? journey.place.level : null;
+    const level = this.viewer.active?.level ?? (journey.phase === "inside" ? journey.place.level : null);
     if (level === this.culled) return;
     this.culled = level;
     this.tower.setInside(level);
@@ -370,7 +576,8 @@ export class TowerWorld {
     const blend = 1 - Math.exp(-delta * 6.5);
     for (let level = 0; level < glow.length; level += 1) {
       let goal = 1;
-      if (selected !== null) goal = level === selected ? 1.12 : 0.36;
+      if (this.journey.place.frame === "street") goal = 1;
+      else if (selected !== null) goal = level === selected ? 1.12 : 0.5;
       else if (hovered !== null) goal = level === hovered ? 1.7 : 0.74;
       glow[level]! += (goal - glow[level]!) * blend;
     }
@@ -386,8 +593,9 @@ export class TowerWorld {
     profile.point(angle, y, 1, 0.6, this.anchor).project(this.camera);
     const { width, height } = this.size;
     const [x, top] = [(this.anchor.x * 0.5 + 0.5) * width, (0.5 - this.anchor.y * 0.5) * height];
-    // Çizgi, etiketi kulenin siluetinin dışına taşıyacak kadar uzar.
-    const toRight = x <= width - 380;
+    // Çizgi, kartı kulenin siluetinin dışına taşıyacak kadar uzar. Sağdaki kat listesine sığmazsa kart sola açılır.
+    const silhouette = Math.abs(profile.point(Math.atan2(-this.camera.position.x, this.camera.position.z), y, 1, 0.8, this.edge).project(this.camera).x * 0.5 + 0.5) * width;
+    const toRight = Math.max(x, silhouette) + CARD.width + CARD.list < width;
     const rim = profile.point(Math.atan2(-this.camera.position.x, this.camera.position.z) + (toRight ? 0 : Math.PI), y, 1, 0.8, this.edge).project(this.camera);
     const reach = Math.max(40, Math.abs((rim.x * 0.5 + 0.5) * width - x) + 26);
     this.tag.style.setProperty("--uzunluk", `${reach.toFixed(1)}px`);

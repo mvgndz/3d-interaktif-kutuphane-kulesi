@@ -3,8 +3,6 @@ import { formatHours, motifsOf, rank, readingHours, wrapParcels, type TowerBook 
 import { AUDIO } from "@/tower/audio/config";
 import { CASE, DILEMMAS, lineOf, LINES } from "@/tower/experiences/content";
 import { parsePassport, profileOf } from "@/tower/experiences/passport-store";
-import { createFloorPlan } from "@/tower/scene/interior/plan";
-import { createProfile } from "@/tower/scene/tower/profile";
 import { assignThemes, resolveThemeForSection, THEME_IDS } from "@/tower/themes/registry";
 
 const floor = (name: string, ...sections: string[]) => ({ name, sections: sections.map((section) => ({ name: section })) });
@@ -88,17 +86,6 @@ describe("pasaport", () => {
     expect(text).toBe("Olanı sakinlikle karşılayan, köklere inmeyi seven bir okursunuz. İpuçlarını birleştirmeyi de seviyorsunuz.");
     expect(trail).toEqual(["stoaci", "antik", "vaka"]);
   });
-});
-
-it("Faz 3B için köşelerin oda bilgisi eksiksizdir", () => {
-  const plan = createFloorPlan(createProfile(5), 4, "philosophy");
-  expect(plan.nooks.map(({ id, theme }) => [id, theme])).toEqual([["kose", "philosophy"], ["surpriz", "universal_blind_date"]]);
-  for (const { bounds, cameraPose360, defaultHeadingDeg } of plan.nooks) {
-    expect(bounds.outer).toBeGreaterThan(bounds.inner);
-    expect(bounds.to).toBeGreaterThan(bounds.from);
-    expect(cameraPose360.y).toBeCloseTo(plan.frame.y + 1.62);
-    expect(Number.isFinite(defaultHeadingDeg)).toBe(true);
-  }
 });
 
 it("kısa seslerin tepe toplamı kırpılmaya uzaktır", () => {

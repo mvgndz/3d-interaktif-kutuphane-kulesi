@@ -1,11 +1,10 @@
 "use client";
 
-import { BookOpen, Coffee, Feather, Fingerprint, Flame, Gift, Globe2, Layers, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, type MouseEvent, type RefObject } from "react";
+import { BookOpen, Coffee, Feather, Fingerprint, Flame, Gift, Globe2, Layers, Music, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
 import type { Collider } from "../scene/interior/colliders";
-import { createFloorPlan, type FloorPlan } from "../scene/interior/plan";
+import type { FloorPlan } from "../scene/interior/plan";
 import type { TowerControls } from "../scene/stage";
-import { createProfile } from "../scene/tower/profile";
 import type { ThemeId } from "../themes/registry";
 
 const THEME_ICONS: Record<ThemeId, LucideIcon> = { philosophy: Feather, mystery: Fingerprint, literature: BookOpen, history_science_art: Globe2 };
@@ -25,11 +24,10 @@ function Obstacle({ item }: { item: Collider }) {
 
 const outline = ({ frame }: FloorPlan) => `M${Array.from({ length: 96 }, (_, i) => { const theta = (i / 96) * Math.PI * 2; const radius = frame.outer(theta) + 0.3; return `${(Math.cos(theta) * radius).toFixed(2)} ${(Math.sin(theta) * radius).toFixed(2)}`; }).join("L")}Z`;
 
-type Props = { floorCount: number; level: number; theme: ThemeId; controlsRef: RefObject<TowerControls | null> };
+type Props = { plan: FloorPlan; controlsRef: RefObject<TowerControls | null> };
 
 /** Dairesel radar: gerçek kat planı, oyuncu ve bakış konisi. Tıklanan yere yürünür. */
-export function Minimap({ floorCount, level, theme, controlsRef }: Props) {
-  const plan = useMemo(() => createFloorPlan(createProfile(floorCount), level, theme), [floorCount, level, theme]);
+export function Minimap({ plan, controlsRef }: Props) {
   const player = useRef<SVGGElement>(null);
   const world = useRef<SVGGElement>(null);
   useEffect(() => {
@@ -50,7 +48,7 @@ export function Minimap({ floorCount, level, theme, controlsRef }: Props) {
   const nook = plan.hotspots.find(({ id }) => id === "tema")!.position;
   const middle = (bar.from + bar.to) / 2;
   const marks: [LucideIcon, { x: number; z: number }, string?][] = [
-    [Flame, fire], [THEME_ICONS[theme], nook, "tema"], [Gift, parcels, "tema"], [Layers, console], [Coffee, { x: Math.cos(middle) * (bar.inner + 0.3), z: Math.sin(middle) * (bar.inner + 0.3) }],
+    [Flame, fire], [plan.design.isRoof ? Music : THEME_ICONS[plan.theme], plan.roof?.piano ?? nook, "tema"], [Gift, parcels, "tema"], [Layers, console], [Coffee, { x: Math.cos(middle) * (bar.inner + 0.3), z: Math.sin(middle) * (bar.inner + 0.3) }],
   ];
   return (
     // Fareyle tıklama kısayoldur; aynı yerlere sabit bakışlar ve deneyim düğmeleriyle klavyeden de gidilir.

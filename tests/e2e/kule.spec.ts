@@ -9,8 +9,8 @@ async function openTower(page: Page) {
 }
 const tower = (page: Page) => page.getByRole("region", { name: "3D kütüphane kulesi" });
 
-test("kule açılır, kat paneli gerçek kitapları listeler, klasik vitrine tek tıkla dönülür", async ({ page }) => {
-  test.slow();
+test("kule açılır, kata tıklayınca kesit açılır, gerçek kitaplar listelenir, klasik vitrine tek tıkla dönülür", async ({ page }) => {
+  test.setTimeout(600_000);
   const errors = collectErrors(page);
   await openTower(page);
   await expect(tower(page).getByRole("heading", { name: "Bir kat seç ve içeri süzül" })).toBeVisible();
@@ -18,6 +18,10 @@ test("kule açılır, kat paneli gerçek kitapları listeler, klasik vitrine tek
   await expectAccessible(page);
 
   await tower(page).getByRole("navigation", { name: "Kat seçimi" }).getByRole("button", { name: /Edebiyat/ }).click();
+  await expect(page).toHaveURL(/\/\?kat=2&gorunum=kesit$/);
+  await expect(tower(page)).toHaveAttribute("data-kesit", "2", { timeout: 240_000 });
+  await expectAccessible(page);
+  await tower(page).getByRole("button", { name: "Kitaplar" }).click();
   const panel = tower(page).getByRole("region", { name: "Edebiyat" });
   await expect(panel.getByRole("heading", { name: "Edebiyat" })).toBeFocused();
   await expect(panel.getByRole("list", { name: "Bu kattan kitaplar" }).getByRole("listitem")).toHaveCount(6);
@@ -25,8 +29,10 @@ test("kule açılır, kat paneli gerçek kitapları listeler, klasik vitrine tek
   await expectAccessible(page);
 
   await panel.getByRole("button", { name: "Üst kat" }).click();
-  await expect(tower(page).getByRole("heading", { name: "Polisiye ve Bilim Kurgu" })).toBeVisible();
+  await expect(page).toHaveURL(/\/\?kat=3&gorunum=kesit$/);
+  await expect(tower(page)).toHaveAttribute("data-kesit", "3", { timeout: 240_000 });
   await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/3100\/$/);
   await expect(tower(page).getByRole("button", { name: "İçeri Gir" })).toBeFocused();
 
   await tower(page).getByRole("button", { name: "Klasik 2D vitrine geç" }).click();

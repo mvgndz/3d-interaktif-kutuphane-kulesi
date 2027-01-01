@@ -2,12 +2,14 @@
 
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { BlendFunction, ToneMappingMode } from "postprocessing";
+import { BlendFunction, ToneMappingMode, type BloomEffect } from "postprocessing";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
 import { ACESFilmicToneMapping, type PerspectiveCamera } from "three";
 import type { ViewInsets } from "../controls/pose";
 import type { FloorContent } from "./interior/floor-interior";
+import type { SnapshotStudio } from "../snapshots/studio";
 import type { Phase, Place } from "./journey";
+import type { StopId } from "./street";
 import { EXPOSURE } from "./palette";
 import { FrameMonitor, QUALITY_TIERS } from "./quality";
 import { Gauge } from "./gauge";
@@ -16,11 +18,22 @@ import type { Point } from "./interior/colliders";
 import { TowerWorld, type AmbienceListener, type InsideListener } from "./tower-world";
 
 /** Arayüzden sahneye verilen komutlar. */
-export type TowerControls = { walkTo: (point: Point) => void; visit: (id: HotspotId) => void; interact: () => void; steer: (forward: number, side: number, isRunning: boolean) => void; setRadar: (player: SVGGElement | null) => void };
+export type TowerControls = {
+  setPins: (elements: readonly (HTMLElement | null)[]) => void;
+  setCompass: (element: HTMLElement | null) => void;
+  lightStop: (stop: StopId | null) => void;
+  requestRoomShot: (level: number, index: number) => void;
+  requestStopShots: () => void;
+  openRoom: (level: number, index: number) => void;
+  /** `isWalking`: aynı gözden yürümeye geçilir. */
+  closeRoom: (isWalking: boolean) => void;
+  turn: (heading: number, pitch: number) => void;
+  walkTo: (point: Point) => void; visit: (id: HotspotId) => void; interact: () => void; steer: (forward: number, side: number, isRunning: boolean) => void; setRadar: (player: SVGGElement | null) => void };
 
 export type StageProps = {
   brand: string;
   contents: readonly FloorContent[];
+  studio: SnapshotStudio;
   hovered: number | null;
   selected: number | null;
   place: Place;
@@ -39,14 +52,14 @@ export type StageProps = {
   onLost: () => void;
 };
 
-function Tower(props: StageProps & { samples: number | null; onSlow: () => void }) {
-  const { brand, contents, hovered, selected, place, insets, reducedMotion, tag, veil, samples, controlsRef, label, onHover, onSelect, onReady, onLost, onSlow } = props;
+function Tower(props: StageProps & { samples: number | null; bloomRef: RefObject<BloomEffect | null>; onSlow: () => void }) {
+  const { brand, contents, studio, hovered, selected, place, insets, reducedMotion, tag, veil, samples, bloomRef, controlsRef, label, onHover, onSelect, onReady, onLost, onSlow } = props;
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const size = useThree((state) => state.size);
   const dpr = useThree((state) => state.viewport.dpr);
-  const world = useMemo(() => new TowerWorld(camera, brand, contents), [camera, brand, contents]);
+  const world = useMemo(() => new TowerWorld(camera, brand, contents, studio), [camera, brand, contents, studio]);
   const monitor = useRef(new FrameMonitor());
   const frames = useRef(0);
   const reportLost = useEffectEvent(onLost);
@@ -68,11 +81,14 @@ function Tower(props: StageProps & { samples: number | null; onSlow: () => void 
   useEffect(() => world.listen(reportPhase, reportAmbience), [world]);
   useEffect(() => world.listenInside({
     onHotspot: (id) => report("onHotspot", id), onActivate: (id) => report("onActivate", id), onZone: (zone) => report("onZone", zone),
-    onStep: (surface) => report("onStep", surface), onWalked: () => report("onWalked"),
+    onStep: (surface) => report("onStep", surface), onWalked: () => report("onWalked"), onOpen: (level) => report("onOpen", level),
   }), [world]);
   useEffect(() => {
     world.setInsideOverlay(label.current);
     controlsRef.current = {
+      setPins: (elements) => world.setPins(elements), setCompass: (element) => world.viewer.setCompass(element), lightStop: (stop) => world.lightStop(stop),
+      requestRoomShot: (level, index) => world.requestRoomShot(level, index), requestStopShots: () => world.requestStopShots(),
+      openRoom: (level, index) => world.openRoom(level, index), closeRoom: (isWalking) => world.closeRoom(isWalking), turn: (heading, pitch) => world.viewer.rig.nudge(heading, pitch),
       walkTo: (point) => world.walkTo(point), visit: (id) => world.visit(id), interact: () => world.interact(), setRadar: (player) => world.setRadar(player),
       steer: (forward, side, isRunning) => Object.assign(world.walkInput, { forward, side, isRunning }),
     };
@@ -113,6 +129,8 @@ function Tower(props: StageProps & { samples: number | null; onSlow: () => void 
 
   useFrame((_, delta) => {
     world.update(delta);
+    // Gündüz göğü parlamaz: eşik saatle birlikte kayar, yalnızca ışık kaynakları hale verir.
+    if (bloomRef.current) bloomRef.current.luminanceMaterial.threshold = world.bloomThreshold;
     frames.current += 1;
     // İlk karelerde gölgelendiriciler derlenir; perde ondan sonra açılır.
     if (frames.current === 3) onReady();
@@ -153,6 +171,7 @@ function Tower(props: StageProps & { samples: number | null; onSlow: () => void 
 export default function Stage(props: StageProps) {
   const [tier, setTier] = useState(0);
   const quality = QUALITY_TIERS[tier]!;
+  const bloom = useRef<BloomEffect | null>(null);
   return (
     <Canvas
       dpr={[Math.min(1, quality.maxDpr), quality.maxDpr]}
@@ -162,10 +181,10 @@ export default function Stage(props: StageProps) {
       className="touch-none"
     >
       <Gauge />
-      <Tower {...props} samples={quality.effects ? quality.multisampling : null} onSlow={() => setTier((current) => Math.min(current + 1, QUALITY_TIERS.length - 1))} />
+      <Tower {...props} bloomRef={bloom} samples={quality.effects ? quality.multisampling : null} onSlow={() => setTier((current) => Math.min(current + 1, QUALITY_TIERS.length - 1))} />
       {quality.effects && (
         <EffectComposer multisampling={quality.multisampling}>
-          <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.25} intensity={0.85} radius={0.72} levels={7} />
+          <Bloom ref={bloom} mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.25} intensity={0.85} radius={0.72} levels={7} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
           <Vignette offset={0.24} darkness={0.52} />
           <Noise premultiply blendFunction={BlendFunction.SCREEN} opacity={0.055} />

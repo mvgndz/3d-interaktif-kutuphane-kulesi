@@ -15,7 +15,7 @@ export default defineConfig({
   use: { baseURL: E2E_URL, locale: "tr-TR", timezoneId: "Europe/Istanbul", trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [
     { name: "masaustu", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 900 } } },
-    { name: "telefon", use: { ...devices["Pixel 7"] }, testMatch: /(vitrin|satin-alma|kule|kule-ici|kule-gezinti)\.spec\.ts/ },
+    { name: "telefon", use: { ...devices["Pixel 7"] }, testMatch: /(vitrin|satin-alma|kule|kule-ici|kule-gezinti|kule-kesit)\.spec\.ts/ },
   ],
   webServer: {
     command: "npx tsx --conditions=react-server tests/support/e2e-server.ts",

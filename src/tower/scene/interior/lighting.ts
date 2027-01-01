@@ -1,4 +1,6 @@
 import { Vector3, Vector4, type IUniform, type Texture } from "three";
+import type { SceneUniforms } from "../shaders/common";
+import { BAYS, type TowerProfile } from "../tower/profile";
 import { SWITCH, SWITCH_COUNT } from "./kit";
 import type { FloorPlan } from "./plan";
 
@@ -12,6 +14,8 @@ export const LAMP_COUNT = 9;
 export const LIGHTING = {
   /** Tavanı yüksek lobide genel lambalar bu oranda güçlenir. */
   lobbyBoost: 1.25,
+  /** Çatı köşkünün tavanı alçaktır; aynı lamba orada bu kadar kısılır. */
+  roofBoost: 0.27,
   fire: { height: 0.75, reach: 7, power: 9, color: [1, 0.5, 0.2] },
   salon: { height: 4.7, reach: 13, power: 62 },
   gallery: { height: 4.4, reach: 12, power: 60 },
@@ -25,7 +29,7 @@ export const LIGHTING = {
   shaft: { color: "#ffd9a0", level: 0.075 },
 } as const;
 
-export type RoomUniforms = {
+export type RoomUniforms = SceneUniforms & {
   uLampPosition: IUniform<Vector4[]>;
   uLampColor: IUniform<Vector3[]>;
   uSwitch: IUniform<Float32Array>;
@@ -34,6 +38,13 @@ export type RoomUniforms = {
   uWarm: IUniform<Vector3>;
   uShade: IUniform<Texture | null>;
   uDissolve: IUniform<number>;
+  uShadow: IUniform<Vector4>;
+  uFacade: IUniform<Vector4>;
+  /** Kat kesiti: açıklık 0-1, kesit düzlemi, çatının erimesi, kesit kapağının belirmesi (bkz. scene/cutaway.ts). */
+  uOpen: IUniform<number>;
+  uClipY: IUniform<number>;
+  uRoofFade: IUniform<number>;
+  uCapFade: IUniform<number>;
 };
 
 type Lamp = { x: number; y: number; z: number; reach: number; power: number; group: number };
@@ -43,14 +54,15 @@ function lampsOf({ frame, design, furniture, waypoints, hotspots }: FloorPlan): 
   const gallery = frame.at((120 * Math.PI) / 180, (frame.inner + frame.tip) / 2);
   const loggiaAngle = (daybed.from + daybed.to) / 2;
   const loggia = { x: Math.cos(loggiaAngle) * (daybed.radius - 1), z: Math.sin(loggiaAngle) * (daybed.radius - 1) };
-  const shelves = waypoints.find((point) => point.id === "kitaplik")!.position;
+  const shelves = (waypoints.find((point) => point.id === "kitaplik") ?? waypoints[1]!).position;
   const lift = frame.at((302 * Math.PI) / 180, frame.inner + 1.5);
   const barAngle = (bar.from + bar.to) / 2;
   const high = design.isLobby ? LIGHTING.lobbyBoost : 1;
+  const low = design.isRoof ? LIGHTING.roofBoost : 1;
   const nook = hotspots.find((spot) => spot.id === "tema")!;
   const lamp = (name: "fire" | "salon" | "gallery" | "loggia" | "bar" | "shelves" | "lift" | "nook" | "parcels", { x, z }: { x: number; z: number }, group: number, boost = 1): Lamp => {
     const { height, reach, power } = LIGHTING[name];
-    return { x, y: frame.y + height, z, reach, power: power * boost, group };
+    return { x, y: frame.y + Math.min(height, frame.height - 0.3), z, reach, power: power * boost * (name === "fire" ? 1 : low), group };
   };
   return [
     lamp("fire", fire, SWITCH.fixed),
@@ -65,11 +77,15 @@ function lampsOf({ frame, design, furniture, waypoints, hotspots }: FloorPlan): 
   ];
 }
 
-export function createRoomLighting(plan: FloorPlan) {
+export function createRoomLighting(plan: FloorPlan, scene: SceneUniforms, profile: TowerProfile) {
   const lamps = lampsOf(plan);
   const [r, g, b] = plan.design.light;
   const warm = new Vector3(r, g, b);
+  const { frame, design, pavilion } = plan;
+  // Cephe formülünün düz payı: kolun ucundaki yarıçap 1,108 katıdır.
+  const facade = profile.radius(profile.lobeAngle(frame.y + 1.5), frame.y + 1.5) / 1.108;
   const uniforms: RoomUniforms = {
+    ...scene,
     uLampPosition: { value: lamps.map(({ x, y, z, reach }) => new Vector4(x, y, z, reach)) },
     uLampColor: { value: lamps.map(() => new Vector3()) },
     uSwitch: { value: new Float32Array(SWITCH_COUNT).fill(1) },
@@ -77,14 +93,18 @@ export function createRoomLighting(plan: FloorPlan) {
     uWarm: { value: warm },
     uShade: { value: null },
     uDissolve: { value: 0 },
+    uShadow: { value: new Vector4(frame.inner - 0.06, frame.y + frame.height, pavilion ?? 40, frame.y + frame.height) },
+    uFacade: { value: new Vector4(facade, profile.twist(frame.y + 1.5), (Math.PI * 2) / BAYS, design.isRoof ? 0 : 1) },
+    uOpen: { value: 0 }, uClipY: { value: 1e4 }, uRoofFade: { value: 0 }, uCapFade: { value: 0 },
   };
   return {
     uniforms,
     /** Şömine yavaş ve hızlı iki salınımla nefes alır; öteki lambalar sabittir. */
     update(time: number) {
       const flicker = 0.86 + 0.1 * Math.sin(time * 7.3) * Math.sin(time * 3.1 + 1.7) + 0.06 * Math.sin(time * 17.9 + 0.6);
+      const share = scene.uLamp.value;
       lamps.forEach(({ power, group }, index) => {
-        const level = power * uniforms.uSwitch.value[group]! * (index === 0 ? flicker : 1);
+        const level = power * uniforms.uSwitch.value[group]! * (index === 0 ? flicker : share);
         const color = uniforms.uLampColor.value[index]!;
         if (index === 0) color.set(...LIGHTING.fire.color).multiplyScalar(level);
         else color.copy(warm).multiplyScalar(level);

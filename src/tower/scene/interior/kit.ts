@@ -1,7 +1,7 @@
 import { MeshBuilder } from "../tower/mesh-builder";
 
 /** Malzeme başına tek geometri: mobilya sayısı artsa da çizim çağrısı artmaz. */
-export const KIT_MATERIALS = ["parquet", "paving", "wood", "shelf", "stone", "boucle", "carpet", "brass", "matte", "leaf", "light", "sign", "art"] as const;
+export const KIT_MATERIALS = ["parquet", "paving", "wood", "shelf", "stone", "boucle", "carpet", "brass", "matte", "leaf", "light", "sign", "art", "onyx", "cap", "deck"] as const;
 export type KitMaterial = (typeof KIT_MATERIALS)[number];
 export type Kit = Record<KitMaterial, MeshBuilder>;
 

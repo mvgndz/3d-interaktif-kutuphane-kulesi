@@ -17,7 +17,7 @@ const pointOf = (cell: number): Point => ({ x: ((cell % SIDE) - HALF) * CELL, z:
 /** Basılabilen hücreler. Merdivenin rayı boyunca gidebildiği her yer dolu sayılır; kayınca yol bozulmaz. */
 export function* createWalkGrid(plan: FloorPlan): Task<WalkGrid> {
   const free = new Uint8Array(SIDE * SIDE);
-  const sweep = [ladderCollider(plan, 0, LADDER_TRAVEL)];
+  const sweep = plan.design.isRoof ? [] : [ladderCollider(plan, 0, LADDER_TRAVEL)];
   for (let row = 0; row < SIDE; row += 1) {
     for (let column = 0; column < SIDE; column += 1) {
       const cell = row * SIDE + column;

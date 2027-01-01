@@ -1,13 +1,15 @@
 import { ShaderMaterial } from "three";
 import { FLOOR_HEIGHT, GALLERY_HEIGHT, PODIUM_HEIGHT } from "../tower/profile";
 import { DITHER_GLSL } from "./room";
-import { NOISE_GLSL, OUTPUT_GLSL, SCENE_GLSL, type SceneUniforms } from "./common";
+import { CUT_GLSL, NOISE_GLSL, OUTPUT_GLSL, SCENE_GLSL, type SceneUniforms } from "./common";
 
 /** aMeta.y değerleri. */
 export const KIND = { floor: 0, ceiling: 1, books: 2, wood: 3, plain: 4, light: 5 } as const;
 
 const vertexShader = /* glsl */ `
+${CUT_GLSL}
 attribute vec2 aMeta;
+varying float vLift;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vTint;
@@ -21,7 +23,9 @@ uniform float uSwap[GLOW_SLOTS];
 flat varying float vSwap;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
-  vWorld = world.xyz;
+  float above = step(uCut.x - 0.001, world.y);
+  vLift = above * uCut.z;
+  vWorld = world.xyz + vec3(0.0, above * uCut.y, 0.0);
   vNormalW = normalize(mat3(modelMatrix) * normal);
   vTint = color;
   vUvM = uv;
@@ -30,7 +34,7 @@ void main() {
   vGlow = uGlow[int(aMeta.x + 0.5)];
   vRise = aMeta.x < 0.5 ? 0.5 : (world.y - PODIUM_H - (aMeta.x - 1.0) * FLOOR_H) / FLOOR_H;
   vSwap = uSwap[int(aMeta.x + 0.5)];
-  gl_Position = vSwap > 0.999 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * world;
+  gl_Position = vSwap > 0.999 || vLift > 0.999 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 
@@ -47,6 +51,7 @@ varying float vRise;
 flat varying float vFloor;
 
 flat varying float vSwap;
+varying float vLift;
 ${DITHER_GLSL}
 const vec3 LAMP = vec3(1.0, 0.735, 0.445);
 const float PITCH = 0.52;
@@ -93,6 +98,7 @@ vec3 shelves(vec2 uv) {
 
 void main() {
   if (vSwap > 0.001 && dissolveNoise(gl_FragCoord.xy) < vSwap) discard;
+  if (vLift > 0.001 && dissolveNoise(gl_FragCoord.xy) < vLift) discard;
   vec3 color;
   float toCeiling = 1.0 - vRise;
   float underGallery = (GALLERY_H - vRise * FLOOR_H);
@@ -122,7 +128,10 @@ void main() {
     color = vec3(0.120, 0.068, 0.038) * (0.75 + 0.55 * mix(tone, 0.5, smoothstep(0.4, 1.4, fwidth(plank.x)))) * LAMP * vTint * 2.5;
   }
 
-  gl_FragColor = vec4(applyHaze(color * vGlow, vWorld), 1.0);
+  /* Gündüz lambalar geri çekilir, camdan giren gök ışığı odayı doldurur. */
+  vec3 daylight = vKind > 4.5 ? vec3(0.0) : color / LAMP * (uSky * 0.9 + uSunColor * 0.16) * (1.0 - uNight) * 0.6;
+  color = color * vGlow * uLamp + daylight;
+  gl_FragColor = vec4(applyHaze(color, vWorld), 1.0);
   ${OUTPUT_GLSL}
 }
 `;

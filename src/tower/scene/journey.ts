@@ -1,16 +1,23 @@
 import { Vector3 } from "three";
 import { enterFlight, Flight, leaveFlight, strollFlight, switchFlight } from "../controls/flight";
 import { LookRig } from "../controls/look-rig";
+import { ModelRig } from "../controls/model-rig";
 import { OrbitRig } from "../controls/orbit-rig";
 import { copyPose, createPose, type CameraPose, type ViewInsets } from "../controls/pose";
 import { outsideRoute } from "../controls/routes";
 import { WalkRig } from "../walk/walk-rig";
 import type { FloorPlan, ViewId } from "./interior/plan";
+import { stopOf, type StopId } from "./street";
 import type { TowerProfile } from "./tower/profile";
 
-export type Place = { level: number | null; view: ViewId; /** Okur sabit bakışta değil, yürüyor. */ walking?: boolean };
-/** Arayüzün bilmesi gereken an: dışarıda, yolda ya da bir katın içinde. */
-export type Phase = "outside" | "moving" | "inside";
+/**
+ * Okurun bulunduğu yer. `frame` yoksa kat numarası içeride olduğunu gösterir; "model" aynı katın dışarıdan
+ * görünen kesiti, "street" meydandaki duruşlardır.
+ */
+export type Place = { level: number | null; view: ViewId; /** Okur sabit bakışta değil, yürüyor. */ walking?: boolean; frame?: "model" | "street"; stop?: StopId };
+/** Arayüzün bilmesi gereken an. */
+export type Phase = "outside" | "moving" | "inside" | "model" | "street";
+type Seat = "orbit" | "look" | "walk" | "model" | "street";
 
 const VEIL = { close: 0.24, open: 0.42 };
 type Jump = { clock: number; hasLanded: boolean };
@@ -23,6 +30,9 @@ export class Journey {
   readonly orbit: OrbitRig;
   readonly look = new LookRig();
   readonly walk = new WalkRig();
+  readonly model = new ModelRig();
+  /** Meydandaki sabit duruşlar. */
+  readonly street = new LookRig();
   readonly pose = createPose();
   place: Place = { level: null, view: "salon" };
   phase: Phase = "outside";
@@ -36,7 +46,9 @@ export class Journey {
   private flight: Flight | null = null;
   private jump: Jump | null = null;
   /** Uçuş yokken pozu veren kamera. */
-  private seat: "orbit" | "look" | "walk" = "orbit";
+  private seat: Seat = "orbit";
+  /** Oda görünümünden doğrudan yürümeye inişte kameranın yeri. */
+  private arrival: CameraPose | null = null;
   private wasStarted = false;
 
   constructor(private readonly profile: TowerProfile, private readonly plans: readonly FloorPlan[], private readonly isReady: (level: number) => boolean) {
@@ -47,6 +59,8 @@ export class Journey {
     this.orbit.setViewport(width, height, insets);
     this.look.setViewport(width, height, insets);
     this.walk.setViewport(width, height, insets);
+    this.model.setViewport(width, height, insets);
+    this.street.setViewport(width, height, insets);
   }
 
   setReducedMotion(value: boolean) {
@@ -54,6 +68,8 @@ export class Journey {
     this.orbit.reducedMotion = value;
     this.look.reducedMotion = value;
     this.walk.reducedMotion = value;
+    this.model.reducedMotion = value;
+    this.street.reducedMotion = value;
   }
 
   /** Yolculuk sırasında ayrıntısı görünmesi gereken katlar. */
@@ -72,10 +88,22 @@ export class Journey {
 
   go(next: Place) {
     const previous = this.place;
-    if (previous.level === next.level && (next.level === null || (previous.view === next.view && previous.walking === next.walking))) return;
+    const isIndoors = next.level !== null && next.frame === undefined;
+    if (previous.level === next.level && previous.frame === next.frame && previous.stop === next.stop && (!isIndoors || (previous.view === next.view && Boolean(previous.walking) === Boolean(next.walking)))) return;
     this.place = next;
+    if (this.arrival && next.walking) {
+      copyPose(this.arrival, this.pose);
+      this.arrival = null;
+      this.land();
+      return;
+    }
+    // Kesitten kesite geçerken uçuş yoktur: kamera bina boyunca kayar, çatıyı Cutaway indirip kaldırır.
+    if (next.frame === "model" && previous.frame === "model" && this.phase === "model" && !this.reducedMotion) {
+      this.model.setPlan(this.planOf(next.level!));
+      return;
+    }
     // Yürümeye geçmek bir yolculuk değildir: okur olduğu yerden adım atar. Yoldaysa inişte yürümeye başlar.
-    if (next.walking && previous.level === next.level) {
+    if (next.walking && previous.level === next.level && previous.frame === next.frame) {
       if (this.phase === "inside") this.land();
       return;
     }
@@ -93,27 +121,44 @@ export class Journey {
     this.phase = "moving";
   }
 
+  /** Odadaki kameradan, aynı yerde ve aynı yöne bakarak yürümeye geçmek için bir sonraki `go` çağrısını hazırlar. */
+  arriveAt(pose: CameraPose) {
+    this.arrival = copyPose(pose, createPose());
+  }
+
+  private seatFor({ level, frame, walking }: Place): Seat {
+    if (frame) return frame;
+    return level === null ? "orbit" : walking ? "walk" : "look";
+  }
+
   private plot(next: Place): Flight {
     const from = this.pose;
-    if (next.level === null) {
-      const leaving = this.inside === null ? null : this.planOf(this.inside);
-      const azimuth = leaving ? Math.PI / 2 - Math.atan2(leaving.portal.z, leaving.portal.x) + 0.42 : Math.atan2(from.position.x, from.position.z);
-      const home = this.orbit.settleOutside(azimuth);
-      return leaving ? leaveFlight(leaving, from, home) : new Flight(from, home, { points: [...outsideRoute(from.position, home.position), home.position.clone()], crossings: [] }, () => [], 2.4);
+    const leaving = this.inside === null ? null : this.planOf(this.inside);
+    const isIndoors = next.level !== null && next.frame === undefined;
+    if (!isIndoors) {
+      const to = next.frame === "model" ? this.model.settle(this.planOf(next.level!))
+        : next.frame === "street" ? this.street.poseFor(stopOf(next.stop ?? "giris"), createPose())
+        : this.orbit.settleOutside(leaving ? Math.PI / 2 - Math.atan2(leaving.portal.z, leaving.portal.x) + 0.42 : Math.atan2(from.position.x, from.position.z));
+      if (leaving) return leaveFlight(leaving, from, to);
+      const points = [...outsideRoute(from.position, to.position), to.position.clone()];
+      const length = points.reduce((sum, point, i) => (i ? sum + point.distanceTo(points[i - 1]!) : 0), 0);
+      return new Flight(from, to, { points, crossings: [] }, () => [], Math.min(2.6, 1.35 + length * 0.012));
     }
-    const plan = this.planOf(next.level);
+    const plan = this.planOf(next.level!);
     const to = this.look.poseFor(this.viewOf(next), createPose());
     if (this.inside === null) return enterFlight(plan, from, to);
     return this.inside === next.level ? strollFlight(plan, from, to) : switchFlight(this.planOf(this.inside), plan, from, to);
   }
 
   private land() {
-    const { level } = this.place;
+    const { level, frame } = this.place;
     this.flight = null;
     this.departed = null;
-    this.seat = level === null ? "orbit" : this.place.walking ? "walk" : "look";
-    this.phase = level === null ? "outside" : "inside";
-    if (level === null) return;
+    this.seat = this.seatFor(this.place);
+    this.phase = frame ?? (level === null ? "outside" : "inside");
+    if (frame === "model") this.model.settle(this.planOf(level!));
+    if (frame === "street") this.street.settle(stopOf(this.place.stop ?? "giris"));
+    if (frame || level === null) return;
     if (!this.place.walking) this.look.settle(this.viewOf(this.place));
     else if (this.jump) this.walk.start(this.planOf(level), this.look.poseFor(this.viewOf(this.place), createPose()));
     else this.walk.start(this.planOf(level), this.pose);
@@ -126,7 +171,7 @@ export class Journey {
     if (!jump.hasLanded) {
       this.veil = Math.min(1, Math.max(this.veil, jump.clock / VEIL.close));
       if (this.veil < 1 || (level !== null && !this.isReady(level))) return;
-      if (level === null) this.orbit.settleOutside(0.36);
+      if (level === null && !this.place.frame) this.orbit.settleOutside(0.36);
       this.land();
       this.phase = "moving";
       jump.hasLanded = true;
@@ -136,16 +181,20 @@ export class Journey {
     this.veil = Math.max(0, 1 - jump.clock / VEIL.open);
     if (this.veil > 0) return;
     this.jump = null;
-    this.phase = level === null ? "outside" : "inside";
+    this.phase = this.place.frame ?? (level === null ? "outside" : "inside");
   }
 
   update(delta: number, isPressed: boolean): CameraPose {
     this.wasStarted = true;
     if (this.jump) this.updateJump(delta);
     if (this.flight) {
-      copyPose(this.flight.update(delta, this.place.level === null || this.isReady(this.place.level)), this.pose);
+      const isReady = this.place.level === null || this.place.frame !== undefined || this.isReady(this.place.level);
+      copyPose(this.flight.update(delta, isReady), this.pose);
       if (this.flight.isDone) this.land();
-    } else copyPose(this.seat === "walk" ? this.walk.update(delta) : this.seat === "look" ? this.look.update(delta) : this.orbit.update(delta, isPressed), this.pose);
+    } else {
+      const { seat } = this;
+      copyPose(seat === "orbit" ? this.orbit.update(delta, isPressed) : this[seat].update(delta), this.pose);
+    }
     this.inside = this.locate(this.pose.position);
     return this.pose;
   }
@@ -153,13 +202,13 @@ export class Journey {
   /** Cephe çizgisinin içindeyse hangi katta. */
   private locate({ x, y, z }: Vector3): number | null {
     if (Math.hypot(x, z) > this.profile.radius(Math.atan2(z, x), y)) return null;
-    return Math.min(this.profile.floorCount, Math.max(1, 1 + Math.floor((y - this.profile.floorY(1)) / (this.profile.floorY(2) - this.profile.floorY(1)))));
+    return Math.min(this.plans.length, Math.max(1, 1 + Math.floor((y - this.profile.floorY(1)) / (this.profile.floorY(2) - this.profile.floorY(1)))));
   }
 
   /** O an girdiyi alan kamera. */
   get handler() {
     if (this.phase === "moving") return null;
-    return this.seat === "walk" ? this.walk : this.seat === "look" ? this.look : this.orbit;
+    return this[this.seat];
   }
 
   get isWalking() {

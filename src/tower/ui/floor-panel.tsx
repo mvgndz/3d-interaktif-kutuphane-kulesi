@@ -11,14 +11,13 @@ import type { TowerFloor } from "../adapters/floors";
 type Props = {
   floor: TowerFloor;
   floorCount: number;
-  onSelect: (level: number) => void;
-  /** Dışarıdayken kata uçurur; içerideyken verilmez. */
-  onEnter?: () => void;
+  /** Komşu kata geçer; meydanda verilmez. */
+  onSelect?: (level: number) => void;
   onClose: () => void;
 };
 
 /** Seçilen katın gerçek kitapları ve bölümleri. */
-export function FloorPanel({ floor, floorCount, onSelect, onEnter, onClose }: Props) {
+export function FloorPanel({ floor, floorCount, onSelect, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { level, name, description, bookCount, href, sections, books } = floor;
 
@@ -32,12 +31,12 @@ export function FloorPanel({ floor, floorCount, onSelect, onEnter, onClose }: Pr
     >
       <header className="flex items-start gap-3 px-6 pt-5 pb-4">
         <div className="min-w-0 grow">
-          <p className="text-sm text-(--kule-altin)">Kat {level}, {bookCount} kitap</p>
+          <p className="text-sm text-(--kule-altin)">{floor.isRoof ? "" : `Kat ${level}, `}{bookCount} kitap</p>
           <h2 ref={heading} id="kat-baslik" tabIndex={-1} className="mt-1 text-[2rem] leading-[1.02] outline-none">{name}</h2>
         </div>
         <div className="-mr-2 flex shrink-0">
-          <button type="button" aria-label="Üst kat" disabled={level === floorCount} onClick={() => onSelect(level + 1)} className="kule-simge disabled:opacity-30"><ChevronUp aria-hidden className="size-5" /></button>
-          <button type="button" aria-label="Alt kat" disabled={level === 1} onClick={() => onSelect(level - 1)} className="kule-simge disabled:opacity-30"><ChevronDown aria-hidden className="size-5" /></button>
+          {onSelect && <button type="button" aria-label="Üst kat" disabled={level === floorCount} onClick={() => onSelect(level + 1)} className="kule-simge disabled:opacity-30"><ChevronUp aria-hidden className="size-5" /></button>}
+          {onSelect && <button type="button" aria-label="Alt kat" disabled={level === 1} onClick={() => onSelect(level - 1)} className="kule-simge disabled:opacity-30"><ChevronDown aria-hidden className="size-5" /></button>}
           <button type="button" aria-label="Kat panelini kapat" onClick={onClose} className="kule-simge"><X aria-hidden className="size-5" /></button>
         </div>
       </header>
@@ -67,10 +66,9 @@ export function FloorPanel({ floor, floorCount, onSelect, onEnter, onClose }: Pr
         </ul>
       </div>
 
-      {(href || onEnter) && (
-        <footer className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-white/10 px-6 py-4">
-          {onEnter && <button type="button" onClick={onEnter} className="kule-eylem grow justify-center">İçeri Gir<ArrowRight aria-hidden className="size-4.5" /></button>}
-          {href && <Link href={href} className={onEnter ? "inline-flex min-h-11 items-center font-medium text-(--kule-altin) underline decoration-(--kule-altin)/40 underline-offset-4 hover:decoration-(--kule-altin)" : "kule-eylem w-full justify-center"}>Kattaki tüm kitaplar{!onEnter && <ArrowRight aria-hidden className="size-4.5" />}</Link>}
+      {href && (
+        <footer className="border-t border-white/10 px-6 py-4">
+          <Link href={href} className="kule-eylem w-full justify-center">Kattaki tüm kitaplar<ArrowRight aria-hidden className="size-4.5" /></Link>
         </footer>
       )}
     </section>

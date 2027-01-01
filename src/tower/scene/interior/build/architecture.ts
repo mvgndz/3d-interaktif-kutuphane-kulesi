@@ -1,6 +1,6 @@
 import { Color, Vector3 } from "three";
 import { linear } from "../../palette";
-import { BAYS, GALLERY_HEIGHT, type TowerProfile } from "../../tower/profile";
+import { BAYS, GALLERY_HEIGHT, SECTION_HEIGHT, type TowerProfile } from "../../tower/profile";
 import type { RingFn } from "../../tower/mesh-builder";
 import { SWITCH, type Kit } from "../kit";
 import type { Task } from "../../tasks";
@@ -102,6 +102,48 @@ export function addFacadeFrame(kit: Kit, profile: TowerProfile, { frame }: Floor
     .band(ring(transom + 0.1, -0.09), ring(transom + 0.1, 0), { ...band, facing: "up" })
     .band(ring(y, -0.16), ring(y + 0.1, -0.16), { ...band, facing: "in" })
     .band(ring(y + 0.1, -0.16), ring(y + 0.1, 0), { ...band, facing: "up" });
+}
+
+/** Salona bakan oniks pano: bronz çerçeve, iki yanda gizli çizgi ışık. */
+export function addOnyxWall(kit: Kit, { frame, wall }: FloorPlan) {
+  const { from, to } = wall.onyx;
+  const [face, low, high] = [frame.inner + 0.02, frame.y + 0.16, frame.y + 2.96];
+  const columns = Math.max(16, Math.ceil(((to - from) * face) / 0.12));
+  kit.onyx.grid(columns, 1, (column, row, position, normal) => {
+    const theta = from + ((to - from) * column) / columns;
+    normal.set(Math.cos(theta), 0, Math.sin(theta));
+    position.copy(normal).multiplyScalar(face).setY(row ? high : low);
+    return [column / columns, row];
+  });
+  const arc = { segments: columns, from: from - 0.045 / face, to: to + 0.045 / face };
+  for (const [bottom, top] of [[low - 0.05, low], [high, high + 0.05]] as const) {
+    kit.brass
+      .band(circle(face + 0.03, bottom), circle(face + 0.03, top), { ...arc, facing: "out" })
+      .band(circle(face - 0.04, top), circle(face + 0.03, top), { ...arc, facing: "up" })
+      .band(circle(face - 0.04, bottom), circle(face + 0.03, bottom), { ...arc, facing: "down" });
+  }
+  kit.stone.band(circle(face + 0.01, frame.y), circle(face + 0.01, low - 0.05), { ...arc, facing: "out" });
+  const post = slab(0.05, high - low + 0.1, 0.09, 0.006);
+  for (const theta of [arc.from, arc.to]) kit.brass.add(post, facing(Math.cos(theta) * (face - 0.01), (low + high) / 2, Math.sin(theta) * (face - 0.01), theta));
+  kit.light.band(circle(face + 0.012, low + 0.012), circle(face + 0.026, low + 0.012), { ...arc, facing: "up", kind: SWITCH.salon, color: linear("#ffbf6e", 1.5) });
+}
+
+/** Kesilen duvarların kalın, mat kapağı: çekirdek dolu, cephe kalın bir hat olarak okunur. */
+export function addSectionCap(kit: Kit, profile: TowerProfile, { frame, wall }: FloorPlan) {
+  const top = frame.y + SECTION_HEIGHT;
+  const facade = (at: number, offset: number): RingFn => (theta, out) => profile.point(theta, at, 1, offset, out);
+  const shelf = frame.inner - 0.045;
+  kit.cap
+    .band(circle(0.02, top + 0.003), circle(shelf - 0.34, top + 0.003), { segments: 120, facing: "up" })
+    // Müze maketindeki gibi ince pirinç kakma hat.
+    .band(circle(shelf - 0.34, top + 0.003), circle(shelf - 0.315, top + 0.003), { segments: 120, facing: "up", color: new Color(17, 13.5, 8) })
+    .band(circle(shelf - 0.315, top + 0.003), circle(shelf, top + 0.003), { segments: 120, facing: "up" })
+    .band(circle(shelf, top - 0.05), circle(shelf, top + 0.003), { segments: 120, facing: "out" })
+    .band(circle(shelf, top + 0.003), circle(frame.inner - 0.02, top + 0.003), { segments: 30, facing: "up", from: wall.stone.from, to: wall.stone.to })
+    .band(facade(top + 0.003, -0.2), facade(top + 0.003, 0.17), { segments: BAYS * 4, facing: "up" })
+    .band(facade(top - 0.09, -0.2), facade(top + 0.003, -0.2), { segments: BAYS * 4, facing: "in" })
+    .band(facade(top - 0.09, 0.17), facade(top + 0.003, 0.17), { segments: BAYS * 4, facing: "out" })
+    .band(facade(top - 0.09, -0.2), facade(top - 0.09, 0.17), { segments: BAYS * 4, facing: "down" });
 }
 
 /** Asma kat: rafların üst yarısına ulaşan yürüme yolu. Lobide yoktur, salon iki kat yüksektir. */

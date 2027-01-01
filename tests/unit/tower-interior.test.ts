@@ -9,7 +9,7 @@ import { Journey, type Place } from "@/tower/scene/journey";
 import { finish, TaskQueue, type Task } from "@/tower/scene/tasks";
 import { createProfile, FLOOR_HEIGHT, GALLERY_HEIGHT, type TowerProfile } from "@/tower/scene/tower/profile";
 import { buildFloorGlass, buildGlassGeometry } from "@/tower/scene/tower/shell-geometry";
-import { parseFloor } from "@/tower/ui/use-floor-address";
+import { parseFloor } from "@/tower/ui/use-tower-address";
 
 const towers = [4, 5, 6].map((count) => ({ count, profile: createProfile(count) }));
 const every = towers.flatMap(({ count, profile }) => Array.from({ length: count }, (_, i) => ({ name: `${count} katlı kulenin ${i + 1}. katı`, profile, plan: createFloorPlan(profile, i + 1) })));
@@ -66,7 +66,8 @@ describe.each(every)("kat planı: $name", ({ profile, plan }) => {
     expect(new Set(anchors.map((anchor) => anchor.id)).size).toBe(anchors.length);
     expect(anchors.filter((anchor) => anchor.kind === "pedestal")).toHaveLength(design.pedestals);
     expect(anchors.filter((anchor) => anchor.kind === "shelf")).toHaveLength(shelfBays.length * 2);
-    expect(shelfBays.length).toBeGreaterThanOrEqual(14);
+    // Taş duvar, asansör ve oniks pano dışında kalan her göz raftır.
+    expect(shelfBays.length).toBeGreaterThanOrEqual(12);
     const inside = (theta: number, { from, to }: { from: number; to: number }) => ((((theta - from) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) < to - from;
     for (const { theta } of shelfBays) expect(inside(theta, wall.stone) || inside(theta, wall.lift)).toBe(false);
     for (const { position } of anchors) {

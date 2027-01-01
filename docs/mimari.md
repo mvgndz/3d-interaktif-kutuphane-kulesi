@@ -50,19 +50,32 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 | `scene/` | Kule, şehir, gölgelendiriciler, kalite kademeleri |
 | `scene/interior/` | Kat içleri: plan, malzeme, ışık, mobilya |
 | `scene/textures/` | Prosedürel PBR dokuları ve yazı atlası |
-| `scene/journey.ts` | Dışarıda, yolda, içeride: kameranın durum makinesi |
-| `controls/` | Yörünge ve iç mekân kamerası, uçuş eğrileri, dokunma/fare girdisi |
+| `scene/journey.ts` | Dışarıda, yolda, içeride, kesitte, meydanda: kameranın durum makinesi |
+| `scene/cutaway.ts` | Kat kesiti: üst katların kalkması ve kapanması |
+| `scene/room-viewer.ts` | 360° oda penceresinin kamerası ve pusulası |
+| `controls/` | Yörünge, maket, 360° ve iç mekân kamerası, uçuş eğrileri, dokunma/fare girdisi |
+| `time/` | Saat ve günün ışığı |
+| `snapshots/` | Oda ve giriş kartlarının sahneden çekilen mini görselleri |
 | `themes/` | Kategori adından temaya eşleştirme, köşe yerleşimi, filozof metinleri |
-| `props/` | Kubbe, sütun, banker lambası, büst, dedektif masası, küre, sürpriz paketler |
+| `props/` | Zeytin ağacı, çatı katı eşyası, kubbe, sütun, banker lambası, büst, dedektif masası, küre, sürpriz paketler |
 | `walk/` | Birinci şahıs yürüyüş: çarpışma, yol bulma, radar, yürüyüş kolu, tuşlar |
 | `experiences/` | Deneyim panelleri, okuma masası çekmecesi, kütüphane pasaportu |
 | `audio/` | Sentezlenen ortam sesi ve kısa sesler; bütün ayarlar `audio/config.ts` içindedir |
 | `ui/` | Kuleye ait arayüz; katman (z-index) tablosu `tower.css` başındadır |
 
-- **Katlar** kategori ağacından kurulur: altta lobi, üstünde en fazla beş kategori katı. Fazla kategori komşusuyla birleşir, az kategori alt kategorilerine ayrılır. Kat verisi katalog önbelleğindedir; `expireCatalog()` kuleyi de yeniler.
+- **Katlar** kategori ağacından kurulur: altta lobi, üstünde en fazla beş kategori katı. Fazla kategori komşusuyla birleşir, az kategori alt kategorilerine ayrılır. En üstteki çatı katı (`isRoof`) başka katta olmayan bir koleksiyonu taşır; öyle bir koleksiyon yoksa çatı katı açılmaz. Kat kartındaki fiyat aralığı yayındaki kitaplardan hesaplanır. Kat verisi katalog önbelleğindedir; `expireCatalog()` kuleyi de yeniler.
 - **Model veya doku dosyası yoktur.** Geometri ve dokular açılışta üretilir, şehir tohumlu olduğundan her açılışta aynıdır.
 - **Çizim yükü** birleştirilmiş geometriyle sabit tutulur: aynı malzemeyi paylaşan parçalar `MeshBuilder` ile tek nesne olur. Yeni parça eklerken yeni `Mesh` açmayın.
-- **Adres.** İçerideyken adres `/?kat=N` olur. Kattan kata geçiş aynı geçmiş kaydını değiştirir; tek geri adım kuleye döndürür. Kanonik adres `/` kalır.
+- **Adres** tek yerden okunur ve yazılır: `ui/use-tower-address.ts`. Görünümler arası geçiş aynı geçmiş kaydını değiştirir; tek geri adım kuleye döndürür. Kanonik adres `/` kalır.
+
+  | Adres | Görünüm |
+  | --- | --- |
+  | `/` | Kule |
+  | `/?kat=N` | Katın içi |
+  | `/?kat=N&gorunum=kesit` | Katın kesiti |
+  | `/?gorunum=cati` | Çatı katının kesiti |
+  | `/?gorunum=giris` | Meydan ve ana giriş |
+
 - **Kat içi iki biçimde durur.** Dışarıdan görünen kaba hâl bütün katlar için tek geometridir. Ayrıntılı kat (`scene/interior/`) yalnızca üzerine gelinince veya girilince kurulur, en çok iki tanesi bellekte kalır.
 - **Hazırlık karelere yayılır.** Kurulum üreteç işlevleridir (`Task`); `TaskQueue` kare başına birkaç milisaniye çalıştırır. Yeni ve uzun bir adım eklerken araya `yield` koyun. 8 ms'yi aşan dilimler tarayıcının başarım panelinde `kule:` adıyla görünür. Kat hazır değilse uçuş camın önünde bekler.
 - **İç mekâna three.js ışığı eklemeyin.** Işık sayısı değişince bütün gölgelendiriciler yeniden derlenir. Lambalar `interior/lighting.ts` içindeki dizidedir.
@@ -77,13 +90,25 @@ Ana sayfa iki görünümlüdür. Sunucu klasik vitrini her zaman çizer; kule on
 | Yürüyüş | `surfaces`, `surfaceAt()` | Adım sesi: `wood`, `carpet`, `stone` |
 | Yürüyüş | `colliders`, `ladderCollider()`, `walkLimits()` | Mobilya, kayar merdiven, raf, cam ve perde rayı sınırları |
 | Radar ve deneyimler | `zones`, `waypoints`, `hotspots` | Bölge adları, bakış noktaları, tıklanan nesneler ve başında durulacak yer |
-| Faz 3B, kat kesiti | `FloorInterior.roofGroup` | Tavan, kubbe ve avizeler tek hamlede gizlenir |
-| Faz 3B, zaman dilimi | `interior/lighting.ts` içindeki `LIGHTING` | Lambaların, kubbenin ve huzmenin bütün renk ve şiddetleri |
-| Faz 3B, 360° oda | `nooks` | `bounds`, `cameraPose360`, `defaultHeadingDeg`, isteğe bağlı `panoramaUrl` |
+| Kat kesiti | `FloorInterior.roofGroup`, `cap` | Tavan, kubbe ve avizeler tek hamlede kalkar; `cap` kesilen çekirdeğin üstünü kapatır |
+| Zaman | `interior/lighting.ts` içindeki `LIGHTING` | Lambaların, kubbenin ve huzmenin bütün renk ve şiddetleri |
+| Oda pinleri ve 360° oda | `rooms` | `title`, `text`, `bounds`, `pin`, `cameraPose360`, `defaultHeadingDeg`, isteğe bağlı `panoramaUrl` |
 | Faz 4, kitaplar | `anchors`; katın `slots` ve `books` alanları | Kaide, niş ve göz hizası raflardaki kitap yerleri; gerçek kapak gelince `slots` içindeki süs kitapları gizlenir |
 | Faz 5, perde | `FloorInterior.curtains[].gather` | 0 kapalı, 1 toplanmış; iki yan ayrı ağdır |
 | Faz 5, şömine | `FloorInterior.fire.power` | 0 kor, 1 olağan, 1.6 harlı |
 | Faz 5, lambalar | `lighting.uniforms.uSwitch` | Grup numaraları `interior/kit.ts` içindeki `SWITCH` |
+
+Çatı katının planı ayrıdır (`scene/interior/roof-plan.ts`) ama aynı türü döndürür. Bir katın planını her zaman `planFor(floors, level)` ile alın; hangi planın kurulacağını o bilir.
+
+### Zaman, kesit ve odalar
+
+- **Saat tek bir sayıdır.** `time/clock.ts` içindeki `towerClock` 0 ile 1 arasında durur: 0 → 10:30, 0,50 → 17:45 (açılış), 0,72 → 18:55, 1 → 21:30. `time/daylight.ts` bu sayıdan gök, güneş, pus ve lamba değerlerini üretir.
+- **Saat değişince yalnızca uniform yazılır.** Gölgelendirici derlenmez, yansıma haritası yeniden çekilmez, React yeniden çizilmez (saat yazısı ve simgeler dışında). Saate bağlı yeni bir ışık eklerken `SceneUniforms` içine bir değer koyun, `daylight.ts` içinde dört durağa da karşılık verin.
+- **Kesit geometri kesmez.** Üst katlar `uCut` ile gölgelendiricide kalkıp erir, duvarlar `uClip` yüksekliğinde biter. Kesit tam açılınca üstteki katlar `setDrawRange` ile çizimden çıkar. Aynı anda tek katın ayrıntısı çizilir.
+- **Tek tuval vardır.** 360° oda penceresi yeni bir WebGL bağlamı açmaz; sahnenin tuvali pencerenin içine taşınır, arkada sahnenin son karesi bulanık durur.
+- **Gerçek panorama eklemek.** Dosyayı `public/` altına koyun ve `plan.ts` içinde odaya `panoramaUrl` verin. Dosya eşdikdörtgen (2:1) olmalı, ortası kuzeye (-Z) bakmalıdır. Dış adres kullanmayın, içerik güvenliği politikası engeller.
+- **Mini görseller** (`snapshots/studio.ts`) 320×180 çekilir ve günün dilimi değişince yenilenir. Ana kareyi bekletmemek için pikseller eşzamansız okunur, her karede en çok bir çekim yapılır.
+- **Renk ekrana yazılmadan süzülür.** Kabartma hesabı ender olarak tanımsız sayı (NaN) üretebilir. Tek bir tanımsız piksel, parlama ve yansıma üzerinden bütün kareyi karartır. Yeni bir ışıklı malzeme eklerken `SAFE_COLOR_GLSL` parçasını kullanın. `kule-kesit.spec.ts` katların karanlık kalmadığını denetler.
 
 ### Temalar ve deneyimler
 

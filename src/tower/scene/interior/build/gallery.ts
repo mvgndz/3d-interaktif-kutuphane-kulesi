@@ -64,9 +64,10 @@ export function* addPedestals(kit: Kit, { frame, furniture }: FloorPlan): Task {
     kit.brass.add(slab(0.24, 0.034, 0.008, 0.003), facing(x + out.x * 0.062, base + 0.017, z + out.z * 0.062, theta));
     // Kaidenin üstündeki dar açılı spot.
     const top = y + frame.height - 0.16;
-    kit.matte.add(rod(0.005, 1.5, 4), facing(x, top - 0.75, z, 0), cable);
-    kit.brass.add(rod(0.05, 0.17, 18), facing(x, top - 1.58, z, 0));
-    kit.light.add(rod(0.038, 0.006, 18), facing(x, top - 1.668, z, 0), { kind: SWITCH.gallery, color: linear("#ffe0b4", 3.4) });
+    const drop = Math.min(1.58, frame.height - 2.45);
+    kit.matte.add(rod(0.005, drop - 0.08, 4), facing(x, top - (drop - 0.08) / 2, z, 0), cable);
+    kit.brass.add(rod(0.05, 0.17, 18), facing(x, top - drop, z, 0));
+    kit.light.add(rod(0.038, 0.006, 18), facing(x, top - drop - 0.088, z, 0), { kind: SWITCH.gallery, color: linear("#ffe0b4", 3.4) });
     yield;
   }
 }

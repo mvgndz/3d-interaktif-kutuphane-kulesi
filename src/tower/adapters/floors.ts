@@ -31,6 +31,10 @@ export type TowerFloor = {
   books: BookCard[];
   /** Kattaki üst kategoriler; lobide ve koleksiyon katlarında boştur. */
   categoryIds: string[];
+  /** Yayındaki kitapların en düşük ve en yüksek fiyatı (kuruş). */
+  priceRange: { min: number; max: number } | null;
+  /** Kulenin açık tacı; kategori değil, gerçek bir koleksiyon taşır. */
+  isRoof?: boolean;
   /** Tematik köşe (bkz. themes/registry.ts). */
   theme: ThemeId;
 };

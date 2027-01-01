@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createPose } from "@/tower/controls/pose";
 import { distanceTo } from "@/tower/scene/interior/colliders";
 import { createFloorPlan, CURTAIN_DEPTH, EYE_HEIGHT, ladderCollider, LADDER_TRAVEL, overlaps, type FloorPlan } from "@/tower/scene/interior/plan";
+import { createRoofPlan } from "@/tower/scene/interior/roof-plan";
 import { finish } from "@/tower/scene/tasks";
 import { createProfile } from "@/tower/scene/tower/profile";
 import { THEME_IDS } from "@/tower/themes/registry";
@@ -18,10 +19,28 @@ describe.each(every)("yürünebilir kat $name", ({ plan }) => {
     const grid = finish(createWalkGrid(plan));
     const start = plan.waypoints[0]!.position;
     for (const { id, position } of plan.waypoints) expect(room(plan, [ladderCollider(plan, 0, LADDER_TRAVEL)], position), id).toBeGreaterThan(0);
-    for (const { id, x, z } of [...plan.waypoints.map(({ id, position }) => ({ id: `bakış ${id}`, ...position })), ...plan.hotspots.map(({ id, stand }) => ({ id: `nokta ${id}`, ...stand }))]) {
+    for (const { id, x, z } of [...plan.waypoints.map(({ id, position }) => ({ id: `bakış ${id}`, ...position })), ...plan.hotspots.map(({ id, stand }) => ({ id: `nokta ${id}`, ...stand })), ...plan.rooms.map(({ id, cameraPose360 }) => ({ id: `oda ${id}`, ...cameraPose360 }))]) {
       const end = findPath(grid, start, { x, z }).at(-1);
       expect(end, id).toBeDefined();
       expect(Math.hypot(end!.x - x, end!.z - z), id).toBeLessThan(0.32);
+    }
+  });
+});
+
+describe.each([4, 5, 6].map((count) => ({ count, plan: createRoofPlan(createProfile(count)) })))("$count katlı kulenin çatısı", ({ plan }) => {
+  it("eşyalar çakışmaz, korkuluğun içinde kalır; bütün odalar yürünerek bağlıdır", () => {
+    expect(overlaps(plan)).toEqual([]);
+    for (const collider of plan.colliders) {
+      if (collider.shape === "arc") continue;
+      const reach = collider.shape === "circle" ? collider.radius : collider.halfDepth;
+      expect(plan.frame.outer(Math.atan2(collider.z, collider.x)) + 0.46 - Math.hypot(collider.x, collider.z), collider.id).toBeGreaterThan(reach);
+    }
+    const grid = finish(createWalkGrid(plan));
+    const start = plan.waypoints[0]!.position;
+    for (const { id, x, z } of [...plan.waypoints.map(({ id, position }) => ({ id: `bakış ${id}`, ...position })), ...plan.hotspots.map(({ id, stand }) => ({ id: `nokta ${id}`, ...stand })), ...plan.rooms.map(({ id, cameraPose360 }) => ({ id: `oda ${id}`, ...cameraPose360 }))]) {
+      const end = findPath(grid, start, { x, z }).at(-1);
+      expect(end, id).toBeDefined();
+      expect(Math.hypot(end!.x - x, end!.z - z), id).toBeLessThan(0.34);
     }
   });
 });

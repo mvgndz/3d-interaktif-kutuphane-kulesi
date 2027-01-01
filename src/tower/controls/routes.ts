@@ -12,7 +12,9 @@ const CRUISE_HEIGHT = 1.9;
 const APPROACH = 9;
 
 /** Halkada güvenli yarıçap: genelde orta hat, salonda şömine ile raflar arası. */
-function clearRadius({ frame, design }: FloorPlan, theta: number): number {
+function clearRadius({ frame, design, pavilion }: FloorPlan, theta: number): number {
+  // Çatıda köşkün içinden değil, saçağın hemen dışındaki terastan dolaşılır.
+  if (pavilion) return Math.min(pavilion + 0.75, frame.outer(theta) - 0.4);
   const phi = turnTo(0, design.hand * (theta - frame.theta(0)));
   const inSalon = MathUtils.smoothstep(0.75 - Math.abs(phi - 0.05), 0, 0.3);
   const width = frame.outer(theta) - frame.inner;

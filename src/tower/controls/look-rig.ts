@@ -10,7 +10,7 @@ const PITCH_LIMIT = { down: -0.62, up: 0.72 };
 export const interiorFov = (width: number, height: number) => MathUtils.lerp(FOV.wide, FOV.tall, MathUtils.smoothstep(height / width, 0.9, 1.7));
 const FOV = { wide: 58, tall: 74 };
 
-type View = { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
+type View = { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; /** Verilirse iç mekân açısının yerini alır. */ fov?: number };
 
 /** Bir bakış noktasında duran göz: sınırlı döner, hafifçe yakınlaşır, duvarın içine giremez. */
 export class LookRig implements DragHandler {
@@ -22,6 +22,7 @@ export class LookRig implements DragHandler {
   private readonly pose = createPose();
   private readonly base = { yaw: 0, pitch: 0 };
   private fov = FOV.wide;
+  private ownFov: number | null = null;
   private clock = 0;
   reducedMotion = false;
 
@@ -35,10 +36,14 @@ export class LookRig implements DragHandler {
   poseFor(view: View, out: CameraPose): CameraPose {
     out.position.set(view.position.x, view.position.y, view.position.z);
     out.target.set(view.target.x, view.target.y, view.target.z);
-    out.fov = this.fov;
+    out.fov = this.fovFor(view);
     out.shiftX = this.shiftX.goal;
     out.shiftY = this.shiftY.goal;
     return out;
+  }
+
+  private fovFor({ fov }: View) {
+    return fov === undefined ? this.fov : fov * (this.fov / FOV.wide);
   }
 
   /** Uçuş bitince devralır: açı sapmaları sıfırdan başlar. */
@@ -49,6 +54,7 @@ export class LookRig implements DragHandler {
     this.base.pitch = Math.atan2(dy, Math.hypot(dx, dz));
     this.pose.position.set(position.x, position.y, position.z);
     this.clock = 0;
+    this.ownFov = view.fov ?? null;
     for (const value of [this.yaw, this.pitch]) value.goal = 0;
     this.closeness.goal = 1;
     for (const value of [this.yaw, this.pitch, this.closeness, this.shiftX, this.shiftY]) value.update(0, 0);
@@ -71,7 +77,7 @@ export class LookRig implements DragHandler {
     const sway = this.reducedMotion ? 0 : Math.min(1, this.clock / 4) * 0.006;
     const yaw = this.base.yaw + this.yaw.update(ease, delta) + Math.sin(this.clock * 0.31) * sway;
     const pitch = MathUtils.clamp(this.base.pitch + this.pitch.update(ease, delta) + Math.sin(this.clock * 0.23 + 1) * sway * 0.6, -1.3, 1.3);
-    this.pose.fov = this.fov * this.closeness.update(ease, delta);
+    this.pose.fov = (this.ownFov === null ? this.fov : this.ownFov * (this.fov / FOV.wide)) * this.closeness.update(ease, delta);
     this.pose.target.copy(this.pose.position).add(new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(5));
     this.pose.shiftX = this.shiftX.update(ease || 0, delta);
     this.pose.shiftY = this.shiftY.update(ease || 0, delta);

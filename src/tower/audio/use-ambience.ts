@@ -63,5 +63,8 @@ export function useAmbience() {
 
   const effect = useCallback((name: EffectName) => engine.current?.effect(name), []);
 
-  return { isOn, toggle, begin, travel, effect };
+  const setTime = useCallback((time: number) => engine.current?.setTime(time), []);
+  const setIntimate = useCallback((isIntimate: boolean) => engine.current?.setIntimate(isIntimate), []);
+
+  return { isOn, toggle, begin, travel, effect, setTime, setIntimate };
 }

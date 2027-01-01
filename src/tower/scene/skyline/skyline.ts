@@ -1,11 +1,11 @@
-import { BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, Mesh, Points, Quaternion, SphereGeometry, Vector3, type Material, type ShaderMaterial } from "three";
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, PlaneGeometry, Mesh, Points, Quaternion, SphereGeometry, Vector3, type Material, type ShaderMaterial } from "three";
+import { createOliveGeometry, plantTrees, type TreeSpot } from "../../props/olive";
 import { createRandom, type Random } from "../random";
 import { createCityLightMaterial, createCityMaterial } from "../shaders/city";
 import type { SceneUniforms } from "../shaders/common";
 import { createFoliageMaterial } from "../shaders/foliage";
 import { createGroundMaterial } from "../shaders/ground";
 import { createSkyMaterial } from "../shaders/sky";
-import { MeshBuilder } from "../tower/mesh-builder";
 import { BRIDGE, bridgeParts, CITY_ANGLE, layoutCity, layoutLights, type Building, type CityLight } from "./layout";
 
 const UP = new Vector3(0, 1, 0);
@@ -45,46 +45,17 @@ function createLights(lights: CityLight[], material: ShaderMaterial): Points {
   return points;
 }
 
-/** Çınar benzeri, birkaç öbekten oluşan yaprak kütlesi. */
-function createTreeGeometry(random: Random): BufferGeometry {
-  const builder = new MeshBuilder();
-  const matrix = new Matrix4();
-  builder.add(new CylinderGeometry(0.07, 0.13, 1.9, 6).translate(0, 0.95, 0), matrix.identity(), { kind: 0 });
-  for (let i = 0; i < 7; i += 1) {
-    const blob = new IcosahedronGeometry(random.range(0.62, 0.95), 1);
-    const position = blob.getAttribute("position");
-    const p = new Vector3();
-    for (let v = 0; v < position.count; v += 1) {
-      p.fromBufferAttribute(position, v);
-      const bump = 1 + 0.13 * Math.sin(p.x * 7.1 + i) * Math.sin(p.y * 6.3 + i * 2) + 0.07 * Math.sin(p.z * 11.7 + p.x * 9);
-      position.setXYZ(v, p.x * bump, p.y * bump * 0.86, p.z * bump);
-    }
-    const angle = (i / 6) * Math.PI * 2;
-    const reach = i === 6 ? 0 : random.range(0.5, 0.85);
-    matrix.makeTranslation(Math.cos(angle) * reach, 2.35 + (i === 6 ? 0.75 : random.range(-0.2, 0.45)), Math.sin(angle) * reach);
-    builder.add(blob, matrix, { kind: 1 });
-  }
-  return builder.build();
-}
-
+/** Meydanı çevreleyen zeytinler; giriş yolunun ağzı açık kalır. */
 function createTrees(uniforms: SceneUniforms, random: Random): InstancedMesh {
-  const spots: { x: number; z: number; scale: number }[] = [];
+  const spots: TreeSpot[] = [];
   for (let i = 0; i < 40; i += 1) {
     const angle = (i / 40) * Math.PI * 2 + random.range(-0.05, 0.05);
     if (random.chance(0.22)) continue;
-    // Giriş yolunun ağzı açık kalır.
     if (Math.abs(((angle - Math.PI / 2 + Math.PI) % (Math.PI * 2)) - Math.PI) < 0.2) continue;
     const radius = random.range(38.5, 43.5);
-    spots.push({ x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, scale: random.range(0.75, 1.15) });
+    spots.push({ x: Math.cos(angle) * radius, y: 0, z: Math.sin(angle) * radius, scale: random.range(1.25, 1.75), turn: random.range(0, Math.PI * 2) });
   }
-  const mesh = new InstancedMesh(createTreeGeometry(random), createFoliageMaterial(uniforms), spots.length);
-  const [matrix, turn, position, scale] = [new Matrix4(), new Quaternion(), new Vector3(), new Vector3()];
-  spots.forEach((spot, i) => {
-    turn.setFromAxisAngle(UP, random.range(0, Math.PI * 2));
-    mesh.setMatrixAt(i, matrix.compose(position.set(spot.x, 0, spot.z), turn, scale.setScalar(spot.scale).multiply(new Vector3(1, random.range(0.92, 1.15), 1))));
-  });
-  mesh.frustumCulled = false;
-  return mesh;
+  return plantTrees(createOliveGeometry(random, { leaves: 300, leafLength: 0.34, leafWidth: 0.15, sides: 5 }), createFoliageMaterial(uniforms), spots);
 }
 
 export type Skyline = { group: Group; setPixelScale: (scale: number) => void; dispose: () => void };
