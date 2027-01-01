@@ -100,6 +100,7 @@ export class TowerWorld {
   private frames = 0;
   private lastPhase: Phase = "outside";
   private culled: number | null = null;
+  private kept = "";
 
   constructor(private readonly camera: PerspectiveCamera, brand: string, contents: readonly FloorContent[], private readonly studio: SnapshotStudio) {
     this.tower = createTower(contents.map(({ theme }) => theme), contents.at(-1)?.isRoof === true, brand, this.uniforms, this.library);
@@ -481,7 +482,6 @@ export class TowerWorld {
     if (journey.phase !== this.lastPhase) {
       this.lastPhase = journey.phase;
       this.onPhase?.(journey.phase);
-      this.interiors.keep(this.shownLevels);
       if (journey.phase === "street") this.interiors.prepare(1);
     }
     this.onAmbience?.(this.viewer.active ? 1 : journey.indoor, step > 0 ? this.lastPosition.distanceTo(pose.position) / step : 0);
@@ -560,6 +560,14 @@ export class TowerWorld {
       interior.lighting.uniforms.uDissolve.value = value;
       interior.group.visible = value > 0;
       if (value > 0) interior.update(this.uniforms.uTime.value, this.size.pixelScale);
+    }
+
+    // Ekranda olan ya da hâlâ eriyen kat bellekten bırakılmaz. Kesitten kesite geçerken evre değişmediği için
+    // liste evreye değil, görünen katlara bağlıdır.
+    const kept = this.reveal.flatMap((value, level) => (value > 0 || shown.includes(level) ? [level] : []));
+    if (kept.join() !== this.kept) {
+      this.kept = kept.join();
+      this.interiors.keep(kept);
     }
 
     // Camı geçip oturunca dışarının görünmeyen katları çizimden çıkar.

@@ -94,6 +94,64 @@ test("her katın kesiti çizilir; hiçbiri karanlık kalmaz", async ({ page, isM
   }
 });
 
+test.describe("hareket açıkken", () => {
+  // Hareket azaltmada kesitten kesite örtüyle geçilir; kat bırakma sırası yalnızca düşey kayışta sınanır.
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  test("menüde başka katın üzerinde beklemek, bakılan katı yerinden kaldırmaz", async ({ page, isMobile }) => {
+    test.skip(isMobile, "Dokunmatik ekranda üzerine gelme yoktur.");
+    await page.setViewportSize({ width: 800, height: 560 });
+    // Saat kare içinde durur: kat hazırlığı makinenin hızından bağımsız, tek karede biter. Hazırlığın son adımı
+    // olan yansıma çekimi 768×1024'lük hedef ayırır; sayısı, kaç katın hazırlandığını verir.
+    await page.addInitScript(() => {
+      let [now, last] = [1000, -1];
+      const frame = window.requestAnimationFrame.bind(window);
+      const counter = { captures: 0, frames: 0 };
+      Object.assign(window, { sayac: counter });
+      performance.now = () => now;
+      window.requestAnimationFrame = (run) => frame((time) => {
+        if (time !== last) { last = time; now += 120; counter.frames += 1; }
+        run(now);
+      });
+      const upload = WebGL2RenderingContext.prototype.texImage2D as (...args: unknown[]) => void;
+      WebGL2RenderingContext.prototype.texImage2D = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+        if (args[3] === 768 && args[4] === 1024) counter.captures += 1;
+        upload.apply(this, args);
+      } as typeof WebGL2RenderingContext.prototype.texImage2D;
+    });
+    type Counter = { captures: number; frames: number };
+    const count = (key: keyof Counter) => page.evaluate((name) => (window as unknown as { sayac: Counter }).sayac[name], key);
+    const until = (key: keyof Counter, value: number) => page.waitForFunction(([name, least]) => (window as unknown as { sayac: Counter }).sayac[name] >= least, [key, value] as const, SLOW);
+
+    await open(page, "/?kat=2&gorunum=kesit");
+    await expectOpen(page, 2);
+    const menu = tower(page).getByRole("button", { name: "Kat seç" });
+    const floors = tower(page).getByRole("list", { name: "Katlar" });
+    await menu.click();
+    await floors.getByRole("button", { name: /Polisiye/ }).click();
+    await expectOpen(page, 3);
+    /** Kat planının sol yarısı; sağda menü açılır. */
+    const look = async () => {
+      await page.mouse.move(20, 300);
+      await until("frames", (await count("frames")) + 8);
+      const shot = await page.screenshot({ clip: { x: 185, y: 150, width: 260, height: 220 } });
+      return sharp(shot).greyscale().resize(26, 22).raw().toBuffer();
+    };
+    const before = await look();
+    // Üçüncü kat hazırlanınca bellekte yer açılır; bırakılan kat ekrandaki olmamalıdır.
+    for (const name of [/Çocuk ve Gençlik/, /Düşünce/]) {
+      const captures = await count("captures");
+      await menu.click();
+      await floors.getByRole("button", { name }).hover();
+      await until("captures", captures + 1);
+      await page.keyboard.press("Escape");
+      const after = await look();
+      const change = after.reduce((sum, value, i) => sum + Math.abs(value - before[i]!), 0) / after.length;
+      expect(change, String(name)).toBeLessThan(6);
+    }
+  });
+});
+
 test("oda pini sahneden çekilmiş mini görsel gösterir", async ({ page, isMobile }) => {
   test.skip(isMobile, "Dokunmatik ekranda pin doğrudan pencereyi açar.");
   const errors = collectErrors(page);
